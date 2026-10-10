@@ -1,0 +1,12 @@
+[package]
+name = "ac-world-interact"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+ac-inventory = { path = "../ac-inventory" }
+ac-proto = { path = "../ac-proto" }
+ac-types = { path = "../ac-types" }

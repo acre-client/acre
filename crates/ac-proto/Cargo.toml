@@ -1,0 +1,11 @@
+[package]
+name = "ac-proto"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+ac-types = { path = "../ac-types" }
+thiserror = { workspace = true }

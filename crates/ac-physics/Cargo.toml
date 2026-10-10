@@ -1,0 +1,19 @@
+[package]
+name = "ac-physics"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# Deliberately thin: ac-types (Frame/Position algebra) + glam, plus ac-world for the
+# collision **surface** (C4.2: the terrain heightfield and the LandBlockInfo statics a
+# body stands on -- `collide::world`, the only module that touches it; the machine
+# itself runs on the pure `collide::Landscape` trait). NEVER ac-net or ac-render -- if
+# the simulation needs something from the network, the caller passes it in
+# (client/CLAUDE.md, dependency direction: ac-world <- ac-physics).
+[dependencies]
+ac-types = { path = "../ac-types" }
+ac-world = { path = "../ac-world" }
+glam = { workspace = true }
+thiserror = { workspace = true }

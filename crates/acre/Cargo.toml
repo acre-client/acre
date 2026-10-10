@@ -1,0 +1,78 @@
+[package]
+name = "acre"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# No async runtime: a headless login client only needs one UDP socket driven with a
+# read timeout, which `std::net` provides on every target. Pulling in tokio/async here
+# would be an ADR-worthy dependency (client/CLAUDE.md) that no milestone needs — the
+# connection driver (`session`) is I/O-free and the socket loop lives in `main.rs`.
+# Item LOGQ1: `dist` is set ONLY by `tools/build-release.sh` (`--features dist`) and tells the
+# exe apart at compile time: the dist build writes no console log unless `--log` is passed
+# (`play::consolelog::DIST_BUILD`). Every other build keeps the log on by default.
+[features]
+default = []
+# Item PUB2 (`docs/audits/2026-10-09-publish-inventory.md` §2): the live legs — `play::probes`,
+# the `--probe-*` switches with their `Args` fields, and the legs' watchdog arms. ON in the
+# workshop's default build so nothing changes for `build acre`; the public export builds with
+# `--no-default-features`, which leaves the probe files out of the compile.
+probes = []
+dist = []
+
+[dependencies]
+ac-character = { path = "../ac-character" }
+ac-combat = { path = "../ac-combat" }
+ac-dat = { path = "../ac-dat" }
+ac-inventory = { path = "../ac-inventory" }
+ac-magic = { path = "../ac-magic" }
+ac-net = { path = "../ac-net" }
+ac-object = { path = "../ac-object" }
+ac-physics = { path = "../ac-physics" }
+ac-proto = { path = "../ac-proto" }
+ac-render = { path = "../ac-render" }
+ac-social = { path = "../ac-social" }
+ac-audio = { path = "../ac-audio" }
+ac-types = { path = "../ac-types" }
+ac-ui = { path = "../ac-ui" }
+ac-world = { path = "../ac-world" }
+ac-world-interact = { path = "../ac-world-interact" }
+glam = { workspace = true }
+thiserror = { workspace = true }
+# acre only (the assembled interactive client): the same window/GPU stack
+# ac-render already carries -- nothing that is not already in the build graph
+# through ac-ui -> ac-render.
+wgpu = "25"
+winit = "0.30"
+bytemuck = { version = "1", features = ["derive"] }
+pollster = "0.4"
+
+# ICON1 (ADR 0005 D6's dependency rule; `04-DERIVED.md`): the exe's icon (resource 1, what
+# Explorer shows) is compiled into `acre` by `build.rs` with the Windows SDK's `rc.exe`.
+# Build-only and Windows-only: it never enters the binary, and a non-Windows build never
+# resolves it. With no `rc.exe` found the build warns and links no resource.
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
+[lib]
+name = "acre"
+path = "src/lib.rs"
+
+[[bin]]
+name = "acre"
+path = "src/bin/acre.rs"
+
+# `TimeUtils` local-time formatting for the §6.13 birth date (panels.md):
+# the Win32 time-zone conversion the retail client itself calls. Already in
+# the build graph through winit/wgpu; no new code enters the tree.
+[target.'cfg(windows)'.dependencies]
+# PS3b (`ui/frontend.md` §3.2.2): the resize `SetWindowPos(SWP_NOCOPYBITS)` and the
+# class brush, on the live window through its raw handle (`play::win32`).
+# KM2 (`ui/prefs.md` §2.2): `SHGetSpecialFolderPathA(CSIDL_PERSONAL, fCreate)` —
+# retail's own call for the user-file folder (`userfiles::RealHost`).
+# CL1 (rig tooling, `play::consolelog`): the console tee — an anonymous pipe set as the
+# process's stdout/stderr handle (`Win32_System_Pipes` + its `Win32_Security` gate, `Win32_System_Console`) so every
+# line the client prints is also written to a per-launch file.
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Time", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_Graphics_Gdi", "Win32_System_Console", "Win32_System_Pipes", "Win32_Security", "Win32_Devices_HumanInterfaceDevice", "Win32_System_LibraryLoader", "Win32_System_Environment", "Win32_System_Registry", "Win32_System_Threading"] }

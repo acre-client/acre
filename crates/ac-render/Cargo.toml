@@ -1,0 +1,30 @@
+[package]
+name = "ac-render"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# Rendering stack per ADR 0004 (Rust + wgpu). Companions:
+#   winit    - the window/event loop wgpu draws into (the ADR's renderer choice
+#              implies a windowing layer; winit is wgpu's reference pairing)
+#   glam     - already the workspace math library
+#   bytemuck - safe transmute for vertex/uniform upload (replaces hand-rolled unsafe)
+#   pollster - blocks on wgpu's async adapter/device futures; no runtime
+#   miniz_oxide - the capture PNG's deflate (pure Rust; ADR 0005 D6, item SD2)
+[dependencies]
+ac-types = { path = "../ac-types" }
+ac-dat = { path = "../ac-dat" }
+ac-world = { path = "../ac-world" }
+glam = { workspace = true }
+thiserror = { workspace = true }
+wgpu = "25"
+winit = "0.30"
+bytemuck = { version = "1", features = ["derive"] }
+pollster = "0.4"
+miniz_oxide = "0.8"
+
+[[bin]]
+name = "block-view"
+path = "src/bin/block-view.rs"

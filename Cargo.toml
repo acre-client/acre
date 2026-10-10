@@ -1,0 +1,56 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/ac-types",
+  "crates/ac-dat",
+  "crates/ac-net",
+  "crates/ac-proto",
+  "crates/ac-object",
+  "crates/ac-inventory",
+  "crates/ac-combat",
+  "crates/ac-magic",
+  "crates/ac-character",
+  "crates/ac-social",
+  "crates/ac-world-interact",
+  "crates/ac-world",
+  "crates/ac-render",
+  "crates/ac-physics",
+  "crates/ac-audio",
+  # add crates as milestones open them -- an empty crate is still a commitment
+  "crates/ac-ui",
+  "crates/acre",
+]
+
+[workspace.package]
+version = "0.1.1"
+edition = "2021"
+rust-version = "1.80"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+glam = "0.29"
+thiserror = "2"
+anyhow = "1"
+bytes = "1"
+tracing = "0.1"
+
+[profile.dev]
+opt-level = 1          # physics and DAT parsing are unusably slow at opt-level 0
+
+[profile.dev.package."*"]
+opt-level = 3
+
+# Item RP1: the release build tuned for speed (opt-level 3 and no debug info are the
+# defaults). Links take longer. `panic` stays `unwind`: acre's `catch_unwind`
+# sends the LogOff and saves the user files when a frame panics.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+
+# Items SHARE1 / DIST1: the dist build — the release build with no symbols and no debug info.
+# Built only by `sh tools/build-release.sh`, which also remaps local source paths out of the exe.
+[profile.dist]
+inherits = "release"
+strip = true
+debug = false

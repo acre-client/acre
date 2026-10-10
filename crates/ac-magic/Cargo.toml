@@ -1,0 +1,13 @@
+[package]
+name = "ac-magic"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+ac-dat = { path = "../ac-dat" }
+ac-object = { path = "../ac-object" }
+ac-proto = { path = "../ac-proto" }
+ac-types = { path = "../ac-types" }

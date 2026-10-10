@@ -1,0 +1,21 @@
+# ac-ui: the widget framework (roadmap C12.1). Sits on ac-dat (the verified
+# interface-DAT records) + ac-render (PNG encode for the composed frame; the
+# GPU draw path arrives with the M12 screenshot gate). No net, no gameplay
+# state -- widgets read values through the caller's binding source.
+[package]
+name = "ac-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+ac-types = { path = "../ac-types" }
+ac-dat = { path = "../ac-dat" }
+ac-render = { path = "../ac-render" }
+thiserror = { workspace = true }
+
+[[bin]]
+name = "panel-view"
+path = "src/bin/panel-view.rs"

@@ -1,0 +1,14 @@
+[package]
+name = "ac-dat"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+ac-types = { path = "../ac-types" }
+thiserror = { workspace = true }
+# miniz_oxide - the DAT record inflate + deflate (zlib, RFC 1950; dat/compression.md §3.2, items COMP1/COMP2);
+#   the same pure-Rust codec and version as ac-render (ADR 0005 D6)
+miniz_oxide = "0.8"

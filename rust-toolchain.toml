@@ -1,0 +1,7 @@
+# Item PUB4: the toolchain acre is built with (rustc 1.98.0 at 0.1.0), so a local build and
+# the GitHub workflows (`.github/workflows/`) compile with the same compiler. rustup reads
+# this file; `rustup toolchain install` with no argument installs it.
+[toolchain]
+channel = "1.98.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

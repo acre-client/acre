@@ -1,0 +1,8 @@
+/target
+tests/fixtures/
+captures/
+docs/specs/**/*.local.md
+*.dat
+*.exe
+*.pdb
+.env

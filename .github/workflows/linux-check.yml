@@ -1,0 +1,49 @@
+# Item PUB4: does the workspace compile on Linux? INFORMATIONAL -- the job may fail without
+# failing the run, and it has no part in a release (`release.yml` builds on Windows alone).
+#
+# System packages, from the Linux dependency tree (`cargo tree --target x86_64-unknown-linux-gnu`):
+#   pkg-config, libasound2-dev   alsa-sys (cpal's ALSA backend) probes `alsa` through pkg-config
+#                                at build time and fails without it.
+# Nothing else links at build time: winit's Wayland (`wayland-dlopen`), X11 (`x11-dl`, x11rb's
+# `dl-libxcb`), xkbcommon and wgpu's EGL (`khronos-egl` `dynamic`) all load their libraries at
+# run time, and no udev crate is in the tree.
+name: linux-check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev
+
+      # rust-toolchain.toml pins the compiler; with no argument rustup installs that one.
+      - name: Toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-check-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-check-
+
+      - name: cargo check
+        run: cargo check --workspace
