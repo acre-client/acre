@@ -74,6 +74,10 @@ pub struct Frame {
 /// an open vendor); nothing here reaches a sender directly.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
+    /// Item EXT4: stamp the input clock (`m_ttLastInputEvent`) as a key press would, so the
+    /// idle log-off (20 min without input) does not end a session a host is driving — what
+    /// VTank's presence does for retail (the owner, 2026-12-03). Nothing else moves.
+    KeepAwake,
     /// `App::set_selected` — the one selection the whole client reads.
     Select(Option<u32>),
     /// `App::selection_action` by its keymap name (`SelectionClosestMonster`, …).

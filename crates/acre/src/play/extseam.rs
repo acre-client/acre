@@ -74,6 +74,7 @@ impl App {
             Action::VendorSellAll => self.vendor_sell_all(),
             Action::GroundPanelHide => self.ground_panel_hide(),
             Action::Chat { text, window } => self.on_chat_command(text, *window),
+            Action::KeepAwake => self.last_input_event = self.now(),
             Action::WindowVisible { window, visible } => self.set_window_visible(*window, *visible),
             Action::Cast { spell, target } => {
                 self.cast_spell(*spell, target.map(ac_types::ObjectId));
