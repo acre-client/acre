@@ -2919,6 +2919,10 @@ impl Frontend {
                     .is_some();
                 if on_list {
                     println!("--enter: {name:?} selected on the list; EnterGame");
+                    // The press this stands in for is an input event: it stamps
+                    // `m_ttLastInputEvent` (item FX6 / LO4) as the Enter click would, else the
+                    // world measures its idle log-off from the process's 0 and leaves at once.
+                    self.clock.stamp_input();
                     self.enter_game();
                 } else {
                     println!(
