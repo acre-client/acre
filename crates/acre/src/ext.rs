@@ -116,6 +116,9 @@ pub enum Action {
     Chat { text: String, window: u32 },
     /// `App::set_window_visible` by element index.
     WindowVisible { window: usize, visible: bool },
+    /// Leave the world and exit the client cleanly: `App::quit_from_gameplay`, the session's
+    /// log-off, then the console log's exit — the same end the chat feeder (`--chat-line`) uses.
+    Quit,
 }
 
 /// The host's side of the seams. Every method has a no-op default; [`NoExtensions`] is the

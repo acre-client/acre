@@ -75,6 +75,13 @@ impl App {
             Action::GroundPanelHide => self.ground_panel_hide(),
             Action::Chat { text, window } => self.on_chat_command(text, *window),
             Action::WindowVisible { window, visible } => self.set_window_visible(*window, *visible),
+            Action::Quit => {
+                self.quit_from_gameplay();
+                for out in self.session.logoff() {
+                    let _ = crate::play::net::send(&self.socket, out.to, &out.datagram);
+                }
+                crate::play::consolelog::exit(0);
+            }
         }
         Ok(())
     }

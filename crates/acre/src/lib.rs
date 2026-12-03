@@ -56,6 +56,7 @@ pub mod display;
 pub mod doorbump;
 pub mod doors;
 pub mod dynlight;
+pub mod entry;
 pub mod ext;
 pub mod flow;
 pub mod frametime;

@@ -80,11 +80,20 @@ pub fn pick_character(
     cs: &crate::CharacterSet,
     want: Option<&str>,
 ) -> Result<(ObjectId, String), String> {
+    // The exact name first; else the name with the server's admin marker (`+`) and letter
+    // case ignored on both sides, so a launcher's "Name" finds the server's "+Name" (the go,
+    // 2026-12-02). Exact wins when both exist.
+    let loose = |s: &str| s.trim_start_matches('+').to_lowercase();
     let hit = match want {
         Some(name) => cs
             .characters
             .iter()
             .find(|c| c.name.text() == name)
+            .or_else(|| {
+                cs.characters
+                    .iter()
+                    .find(|c| loose(&c.name.text()) == loose(name))
+            })
             .ok_or_else(|| {
                 let have: Vec<String> = cs
                     .characters
