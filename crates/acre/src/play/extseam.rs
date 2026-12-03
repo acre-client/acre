@@ -75,6 +75,11 @@ impl App {
             Action::GroundPanelHide => self.ground_panel_hide(),
             Action::Chat { text, window } => self.on_chat_command(text, *window),
             Action::WindowVisible { window, visible } => self.set_window_visible(*window, *visible),
+            Action::Cast { spell, target } => {
+                self.cast_spell(*spell, target.map(ac_types::ObjectId));
+            }
+            Action::Appraise(object) => self.appraise_quietly(*object),
+            Action::ShowOsWindow(visible) => self.set_os_window_visible(*visible),
             Action::Quit => {
                 self.quit_from_gameplay();
                 for out in self.session.logoff() {
@@ -84,6 +89,27 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    /// Item EXT2: the OS window shown or hidden on the host's request. Hidden, the frame
+    /// still runs the network, the world and the UI's dirty paint, and skips the draw and the
+    /// present (`App::frame`); shown again, the whole root is repainted.
+    pub fn set_os_window_visible(&mut self, visible: bool) {
+        if self.os_window_hidden == !visible {
+            return;
+        }
+        if let Some(g) = &self.gfx {
+            g.window.set_visible(visible);
+        }
+        self.os_window_hidden = !visible;
+        if visible {
+            let root = self.ui.gameplay_root;
+            self.ui.gameplay.make_root_dirty_here(root);
+        }
+        self.log(&format!(
+            "extensions: the OS window {} (EXT2)",
+            if visible { "shown" } else { "hidden" }
+        ));
     }
 
     /// Seam 4, once, at the end of `build_app`.

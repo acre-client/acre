@@ -119,6 +119,16 @@ pub enum Action {
     /// Leave the world and exit the client cleanly: `App::quit_from_gameplay`, the session's
     /// log-off, then the console log's exit — the same end the chat feeder (`--chat-line`) uses.
     Quit,
+    /// Item EXT2: `App::cast_spell` — the spell bar's own cast steps (`ui/panels.md` §6.4.2.1:
+    /// components, the decision, the line, the stop, the send) for a spell id, at a target
+    /// (`None` = the self arm, as an empty selection gives the bar).
+    Cast { spell: u32, target: Option<u32> },
+    /// Item EXT2: `App::appraise_quietly` — the `0x00C8` request without the examine window:
+    /// the answer is stored in the registry (every `0x00C9` is) and shows nothing.
+    Appraise(u32),
+    /// Item EXT2: `App::set_os_window_visible` — hide or show the client's OS window; while
+    /// hidden the frame runs everything but the draw and the present.
+    ShowOsWindow(bool),
 }
 
 /// The host's side of the seams. Every method has a no-op default; [`NoExtensions`] is the

@@ -622,6 +622,13 @@ impl App {
             return;
         };
         let target = self.selected.as_ref().map(|(g, _)| ObjectId(*g));
+        self.cast_spell(spell, target);
+    }
+
+    /// The cast steps from the spell on, as `gmSpellcastingUI::Cast()` runs them for the
+    /// selected row — shared with item EXT2's `Action::Cast`, which names the spell and the
+    /// target itself. The order and every line are the bar's.
+    pub fn cast_spell(&mut self, spell: u32, target: Option<ObjectId>) {
         // §6.4.2.1: the components are checked HERE, at the press — each SCID → WCID, held
         // while an owned object is of that class.
         // The list is `GetAppropriateSpellFormula`'s (§6.4.2.1 item 2) — the Infused

@@ -1867,6 +1867,19 @@ impl App {
         self.log(&format!("-> Examine {}", self.object_name(send.object)));
     }
 
+    /// Item EXT2: the `0x00C8` request alone — no `awaiting`, no busy count, no window. The
+    /// answer is stored in the registry as every `0x00C9` is (`types/appraisal.md` §3.11:
+    /// `SetAppraiseInfo` ignores a response matching neither `awaiting` nor `current`), which
+    /// is all a host reading the registry needs.
+    pub fn appraise_quietly(&mut self, object: u32) {
+        let step = self.session.assess(ObjectId(object));
+        let _ = self.emit(&step);
+        self.log(&format!(
+            "-> Examine {} (quiet, EXT2)",
+            self.object_name(object)
+        ));
+    }
+
     /// `gmExaminationUI::UseTime` (`types/appraisal.md` §3.2.2, item AS1): with the
     /// window visible, `next_update` passed, a combat stance and the creature or
     /// character panel active, re-send `0x00C8` for the displayed object and set

@@ -996,6 +996,9 @@ pub struct App {
     pub args: Args,
     /// Item EXT1 (ADR 0005 D9): the attached extensions; `NoExtensions` in the `acre` binary.
     pub ext: Box<dyn crate::ext::Extensions>,
+    /// Item EXT2: the OS window is hidden on the host's request — the frame skips the draw
+    /// and the present until it is shown again (`App::set_os_window_visible`).
+    pub os_window_hidden: bool,
     pub socket: UdpSocket,
     pub session: Session,
     /// **Item LF4 — the player's body, the world half** (`ui/frontend.md` §3.6.5.3 item 5): the
@@ -3747,6 +3750,10 @@ impl App {
         // and this frame is §3.10.5.1(f)'s pass N — the black clear behind the UI.
         self.update_from_preferences();
         self.stages.mark("prefs");
+        // Item EXT2: a hidden OS window draws and presents nothing; everything above ran.
+        if self.os_window_hidden {
+            return;
+        }
         // §3.2.2's frames N, N+1, …: the swap has happened and the player's
         // `ObjectCreate` arm has not put a world up (it runs on the first net
         // pump, so this is the arm's FAILURE path once the App is up) — an
@@ -4589,6 +4596,7 @@ pub fn build_app(
     let mut app = App {
         args,
         ext,
+        os_window_hidden: false,
         socket,
         session,
         driver: None,
