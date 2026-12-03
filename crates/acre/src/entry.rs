@@ -87,7 +87,6 @@
 
 // Item SHARE1: a release build opens no console window (retail has none); a debug build keeps
 // it. Every line the client prints still reaches the CL1 console log (`play::consolelog`).
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use crate::play::app::{
     build_app, sheet_tables, spell_book, unattended_device, unattended_flow, Args,
