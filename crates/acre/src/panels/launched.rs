@@ -543,7 +543,38 @@ pub(crate) fn local_time(unix: i64) -> (i64, u32, u32, u32, u32, u32) {
             return t;
         }
     }
+    #[cfg(unix)]
+    {
+        if let Some(t) = unix_local_time(unix) {
+            return t;
+        }
+    }
     civil_from_unix(unix)
+}
+
+/// Item LNXLOG1: the Unix arm of [`local_time`] — `localtime_r` (the C runtime's
+/// `localtime`, which the spec names, in its reentrant form), so the console log's
+/// file stamp and header are local time off Windows too. `None` where the
+/// conversion fails (a timestamp outside `time_t`, no zone data), and the caller
+/// falls back to UTC as the Windows arm does.
+#[cfg(unix)]
+fn unix_local_time(unix: i64) -> Option<(i64, u32, u32, u32, u32, u32)> {
+    let t: libc::time_t = libc::time_t::try_from(unix).ok()?;
+    // SAFETY: `tm` is a plain-old-data out-parameter the call fills; `t` is a
+    // live stack value passed by pointer; the reentrant form writes no shared
+    // buffer (the C runtime reads the zone itself on the first call).
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    if unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
+        return None;
+    }
+    Some((
+        i64::from(tm.tm_year) + 1900,
+        u32::try_from(tm.tm_mon + 1).ok()?,
+        u32::try_from(tm.tm_mday).ok()?,
+        u32::try_from(tm.tm_hour).ok()?,
+        u32::try_from(tm.tm_min).ok()?,
+        u32::try_from(tm.tm_sec).ok()?,
+    ))
 }
 
 #[cfg(windows)]

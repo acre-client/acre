@@ -56,6 +56,12 @@ pollster = "0.4"
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3"
 
+# LNXLOG1 (rig tooling, `play::consolelog`; `panels::launched::local_time`): the Unix tee — a
+# `pipe` `dup2`'d over fds 1 and 2 with a drain thread — and `localtime_r` for the local stamp.
+# Already in the build graph (the lock holds it through winit/wgpu); no new code enters the tree.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [lib]
 name = "acre"
 path = "src/lib.rs"

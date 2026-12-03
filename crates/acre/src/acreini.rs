@@ -41,10 +41,24 @@ pub enum WindowStyle {
     Borderless,
 }
 
+/// D7 `DisplayBackend` (item LNXBACK1) — the window system acre talks to off Windows,
+/// where a desktop may offer two. `Auto` (the default) is winit's own pick: Wayland when
+/// the session sets `WAYLAND_DISPLAY` / `WAYLAND_SOCKET`, else X11; `Wayland` / `X11`
+/// force one. Parsed on every platform, read only off Windows
+/// (`play::eventloop::create`). Retail has no such choice (Win32 only).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DisplayBackend {
+    #[default]
+    Auto,
+    Wayland,
+    X11,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct AcreIni {
     pub graphics_backend: GraphicsBackend,
     pub window_style: WindowStyle,
+    pub display_backend: DisplayBackend,
 }
 
 /// One `acre.ini` key: its name, its values, the index of its default, a one-line
@@ -74,6 +88,16 @@ pub const KEYS: &[Key] = &[
         default: 0,
         meaning: "Borderless: no title bar, the monitor's top-left, game window only",
         set: |ini, i| ini.window_style = [WindowStyle::Retail, WindowStyle::Borderless][i],
+    },
+    Key {
+        name: "DisplayBackend",
+        values: &["Auto", "Wayland", "X11"],
+        default: 0,
+        meaning: "Linux only: the window system acre talks to; Auto is winit's pick (Wayland                   when WAYLAND_DISPLAY is set, else X11); if the window comes up wrong on                   Wayland, set DisplayBackend=X11",
+        set: |ini, i| {
+            ini.display_backend =
+                [DisplayBackend::Auto, DisplayBackend::Wayland, DisplayBackend::X11][i]
+        },
     },
 ];
 
@@ -199,15 +223,24 @@ pub fn load(host: &dyn Host, dir: &Path) -> (PathBuf, AcreIni) {
 }
 
 static WINDOW_STYLE: OnceLock<WindowStyle> = OnceLock::new();
+static DISPLAY_BACKEND: OnceLock<DisplayBackend> = OnceLock::new();
 
 /// Make `ini` the process's settings: the backend to `ac_render::backend` (before
-/// any device exists) and the window style to [`window_style`]. The first call wins.
+/// any device exists), the window style to [`window_style`] and the display backend
+/// to [`display_backend`] (before any event loop exists). The first call wins.
 pub fn install(ini: AcreIni) {
     ac_render::backend::set_preferred(match ini.graphics_backend {
         GraphicsBackend::Dx12 => wgpu::Backends::DX12,
         GraphicsBackend::Vulkan => wgpu::Backends::VULKAN,
     });
     let _ = WINDOW_STYLE.set(ini.window_style);
+    let _ = DISPLAY_BACKEND.set(ini.display_backend);
+}
+
+/// The installed `DisplayBackend` (item LNXBACK1); `Auto` when nothing was installed
+/// (a capture, a probe binary).
+pub fn display_backend() -> DisplayBackend {
+    DISPLAY_BACKEND.get().copied().unwrap_or_default()
 }
 
 /// The installed `WindowStyle`; `Retail` when nothing was installed (a capture,

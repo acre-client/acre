@@ -3054,9 +3054,16 @@ impl App {
             self.pointer_prev = (p.0 as i32, p.1 as i32);
             if active {
                 if let Some(g) = &self.gfx {
+                    // Item LNXFS1: the pointer is placed in window pixels — the device
+                    // position mapped back (the identity whenever no scale is active).
+                    let (cx, cy) = crate::play::resolution::device_to_client(
+                        Some(&g.back),
+                        p.0 as i32,
+                        p.1 as i32,
+                    );
                     let _ = g
                         .window
-                        .set_cursor_position(winit::dpi::PhysicalPosition::new(p.0, p.1));
+                        .set_cursor_position(winit::dpi::PhysicalPosition::new(cx, cy));
                 }
             }
             if self.set_capture_count > 0 {
@@ -3094,9 +3101,16 @@ impl App {
                 let (w, h) = self.ui.gameplay.display();
                 let centre = (w / 2, h / 2);
                 if let Some(g) = &self.gfx {
+                    // Item LNXFS1: the warp is in window pixels — the device centre mapped
+                    // back (the identity whenever no scale is active).
+                    let (cx, cy) = crate::play::resolution::device_to_client(
+                        Some(&g.back),
+                        centre.0,
+                        centre.1,
+                    );
                     let _ = g
                         .window
-                        .set_cursor_position(winit::dpi::PhysicalPosition::new(centre.0, centre.1));
+                        .set_cursor_position(winit::dpi::PhysicalPosition::new(cx, cy));
                 }
                 self.cursor = (centre.0 as f32, centre.1 as f32);
             } else {

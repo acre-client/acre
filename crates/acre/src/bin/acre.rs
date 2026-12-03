@@ -99,7 +99,6 @@ use acre::play::probes::packorder::run_probe_packorder;
 use acre::play::probes::ui::{ProbeSelection, PROBE_ROW_BUDGET_SECS};
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::path::PathBuf;
-use winit::event_loop::EventLoop;
 
 const DEFAULT_TIMEOUT_MS: u64 = 20000;
 
@@ -503,6 +502,11 @@ fn refuse(error: &str) -> ! {
 /// with the header the sidecar's first lines carry. A folder that cannot be
 /// written is said once and the launch goes on without a log — the log is
 /// tooling, never a reason not to play.
+///
+/// Item LOGHDR1: the header names the PLAY presentation in force — `args`'s pair as
+/// `Args::apply_user_files` resolved it (the caller runs that first when there are user
+/// files) — and where each half came from: the command line's switch, else the
+/// preferences file (`user_files` is `Some`), else the command line's default.
 fn start_console_log(args: &Args, user_files: Option<&std::path::Path>) {
     let Some(dir) = args.console_log_dir(user_files) else {
         return;
@@ -510,6 +514,18 @@ fn start_console_log(args: &Args, user_files: Option<&std::path::Path>) {
     let unix = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
+    let from = |cli: bool| match (cli, user_files) {
+        (true, _) => consolelog::Source::CommandLine,
+        (false, Some(_)) => consolelog::Source::UserPreferences,
+        (false, None) => consolelog::Source::Default,
+    };
+    let in_force = consolelog::InForce {
+        size: (args.width, args.height),
+        size_from: from(args.size_from_cli),
+        full_screen: args.full_screen,
+        full_screen_from: from(args.full_screen_from_cli),
+        debug_line: args.debug_line,
+    };
     let mut header = consolelog::header_lines(
         acre::debugline::BUILD,
         unix,
@@ -517,9 +533,7 @@ fn start_console_log(args: &Args, user_files: Option<&std::path::Path>) {
             std::iter::once(String::new())
                 .chain(acre::cmdline::process_tokens().unwrap_or_default()),
         ),
-        (args.width, args.height),
-        args.full_screen,
-        args.debug_line,
+        &in_force,
         user_files,
     );
     // Item INSTDIR1: the install pick, again, in the log's first lines.
@@ -563,10 +577,7 @@ fn run() -> Result<(), String> {
     // preferences file (or every registration seed) and the keymap file's name.
     // The CLI layers over the file: `--size` / `--fullscreen` win when given.
     let up = acre::userfiles::start_up(&acre::userfiles::RealHost, args.prefs.as_deref());
-    // CL1: the console log starts here — the folder is known, nothing but the
-    // password's source line has been printed yet, and that line is in the header.
-    start_console_log(&args, Some(&up.files.dir));
-    println!(
+    let user_files_line = format!(
         "user files: {} ({:?}) — preferences {}, keymap {}{}",
         up.files.dir.display(),
         up.files.arm,
@@ -582,9 +593,20 @@ fn run() -> Result<(), String> {
             " (none yet)"
         }
     );
+    let user_dir = up.files.dir.clone();
+    // The precedence itself is `Args::apply_user_files` (a lib body, so the gate
+    // reaches it — item KM2b). It resolves the PLAY presentation only: §3.2.1's
+    // forced 800x600 sits above the store until the gameplay constructor
+    // releases it. Item LOGHDR1: it runs before the log starts, so the header names the
+    // resolved pair; its one message (a render preference) is printed once the log is up.
+    let render_prefs_error = args.apply_user_files(up).err();
+    // CL1: the console log starts here — the folder is known, nothing but the
+    // password's source line has been printed yet, and that line is in the header.
+    start_console_log(&args, Some(&user_dir));
+    println!("{user_files_line}");
     // Item AI1 (ADR 0005 D7): `acre.ini` in the same folder — the graphics backend
     // and the window style — installed before any window or device exists.
-    let (ini_path, ini) = acre::acreini::load(&acre::userfiles::RealHost, &up.files.dir);
+    let (ini_path, ini) = acre::acreini::load(&acre::userfiles::RealHost, &user_dir);
     acre::acreini::install(ini);
     println!(
         "{}: {} — GraphicsBackend {:?}, WindowStyle {:?}",
@@ -593,11 +615,9 @@ fn run() -> Result<(), String> {
         ini.graphics_backend,
         ini.window_style
     );
-    // The precedence itself is `Args::apply_user_files` (a lib body, so the gate
-    // reaches it — item KM2b). It resolves the PLAY presentation only: §3.2.1's
-    // forced 800x600 sits above the store until the gameplay constructor
-    // releases it.
-    args.apply_user_files(up);
+    if let Some(e) = render_prefs_error {
+        println!("{e}");
+    }
     let server: SocketAddr = args
         .server
         .to_socket_addrs()
@@ -772,7 +792,8 @@ fn run() -> Result<(), String> {
     // `await_portal_space` — the ladder runs in `App::frame` like any other
     // client. Said here because the two branches above call it and this one
     // deliberately does not.
-    let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
+    // Item LNXBACK1: the loop under `acre.ini`'s `DisplayBackend` (`play::eventloop`).
+    let event_loop = acre::play::eventloop::create()?;
     // **Log off on EVERY exit path, including a panic.** A frame that panics
     // inside the event loop used to unwind straight out of `main` with the
     // session still held, and ACE only reaps it 60 s after the last packet;

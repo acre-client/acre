@@ -350,12 +350,15 @@ fn present_gfx_at(
             (s.width, s.height)
         }
     };
+    // Item LNXWIN2 (off Windows; `None` on Windows): what the request answered, said, and
+    // the windowed size the window still owes until a `Resized` confirms it.
+    g.pending_client = note_size_request(c.full_screen, (w, h), got);
     // Item VB2 (§3.10.5.2 CLIENT (2)): the presentation — and so the back buffer, the
     // depth target, the overlay and the UI display — is W x H; the swap chain is the
     // client area the window got.
     g.config.width = w;
     g.config.height = h;
-    g.back = BackBuffer::new(&g.device, &g.config, got);
+    g.back = g.back.renew(&g.device, &g.config, got);
     g.back.configure(&g.surface, &g.device);
     g.overlay = crate::play::app::Overlay::new(
         &g.device,
@@ -422,7 +425,9 @@ pub fn change_presentation_window(
         false
     };
     let size = if full {
-        (w, h)
+        // The mode's size on Windows; item LNXFS1: the preference's W × H off Windows too,
+        // scaled to the monitor by `BackBuffer::flip`.
+        win32::full_screen_size(window, w, h)
     } else {
         screen_clamped(window, w, h)
     };
@@ -525,15 +530,64 @@ pub struct BackBuffer {
     pub texture: wgpu::Texture,
     /// The swap chain's configuration: the presentation's `config` at the client size.
     pub surface_config: wgpu::SurfaceConfiguration,
+    /// Item LNXFS1 (off Windows): the scaled flip's GPU objects — `None` only while they
+    /// could not be built.
+    #[cfg(not(windows))]
+    pub scale: Option<ScaleBlit>,
+}
+
+/// Item LNXFS1: the back buffer is sampled by the scaled flip off Windows; on Windows the
+/// usage set is exactly what it was (`flip` only copies).
+#[cfg(windows)]
+fn scale_usage() -> wgpu::TextureUsages {
+    wgpu::TextureUsages::empty()
+}
+#[cfg(not(windows))]
+fn scale_usage() -> wgpu::TextureUsages {
+    wgpu::TextureUsages::TEXTURE_BINDING
 }
 
 impl BackBuffer {
     /// The W × H back buffer of `config` (`config.width × config.height` IS the presentation)
-    /// over a window whose client area is `client`.
+    /// over a window whose client area is `client`. Off Windows the scaled flip's pipeline is
+    /// built here (item LNXFS1); [`BackBuffer::renew`] carries an existing one over.
     pub fn new(
         device: &wgpu::Device,
         config: &wgpu::SurfaceConfiguration,
         client: (u32, u32),
+    ) -> BackBuffer {
+        Self::build(
+            device,
+            config,
+            client,
+            #[cfg(not(windows))]
+            None,
+        )
+    }
+
+    /// Item LNXFS1 — this back buffer re-made at a new presentation / client size, the scaled
+    /// flip's pipeline and sampler carried over (built once per process, not per change). On
+    /// Windows exactly [`BackBuffer::new`].
+    pub fn renew(
+        &self,
+        device: &wgpu::Device,
+        config: &wgpu::SurfaceConfiguration,
+        client: (u32, u32),
+    ) -> BackBuffer {
+        Self::build(
+            device,
+            config,
+            client,
+            #[cfg(not(windows))]
+            self.scale.as_ref().map(|s| s.shared.clone()),
+        )
+    }
+
+    fn build(
+        device: &wgpu::Device,
+        config: &wgpu::SurfaceConfiguration,
+        client: (u32, u32),
+        #[cfg(not(windows))] shared: Option<std::sync::Arc<ScalePipeline>>,
     ) -> BackBuffer {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("back-buffer"),
@@ -546,22 +600,54 @@ impl BackBuffer {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: config.format,
-            // The passes draw into it; `flip` and the brightness ramp (item OP4) copy from it.
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            // The passes draw into it; `flip` and the brightness ramp (item OP4) copy from it;
+            // off Windows the scaled flip samples it (item LNXFS1).
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::COPY_SRC
+                | scale_usage(),
             view_formats: &config.view_formats,
         });
         let mut surface_config = config.clone();
         surface_config.width = client.0.max(1);
         surface_config.height = client.1.max(1);
+        #[cfg(not(windows))]
+        let scale = {
+            let shared = match shared {
+                Some(s) if s.format == config.format => s,
+                _ => std::sync::Arc::new(ScalePipeline::new(device, config.format)),
+            };
+            Some(ScaleBlit::new(device, shared, &texture))
+        };
         BackBuffer {
             texture,
             surface_config,
+            #[cfg(not(windows))]
+            scale,
         }
     }
 
     /// The window's client size the swap chain is configured at.
     pub fn client(&self) -> (u32, u32) {
         (self.surface_config.width, self.surface_config.height)
+    }
+
+    /// The presentation's W × H — the back buffer's own size.
+    pub fn device(&self) -> (u32, u32) {
+        (self.texture.width(), self.texture.height())
+    }
+
+    /// Item LNXFS1 — whether `flip` scales: off Windows, a full-screen presentation whose
+    /// back buffer differs from the client. Never on Windows (the display mode is W × H).
+    #[cfg(not(windows))]
+    pub fn scale_active(&self) -> bool {
+        self.scale.is_some()
+            && crate::play::win32::is_full_screen()
+            && self.device() != self.client()
+    }
+    /// On Windows the full-screen display mode is W × H (item FS1): nothing is scaled.
+    #[cfg(windows)]
+    pub fn scale_active(&self) -> bool {
+        false
     }
 
     /// The swap chain (re)configured at the client size — `ResetDevice` for the surface.
@@ -580,6 +666,34 @@ impl BackBuffer {
         // into the swap-chain image before `present` — one extra full-frame copy per frame.]
         let (w, h) = (self.texture.width(), self.texture.height());
         let (cw, ch) = (target.width(), target.height());
+        // Item LNXFS1 (off Windows only): full screen presents W × H scaled to fill the
+        // client, as retail's display-mode change makes the monitor do ([`ScaleBlit`]).
+        #[cfg(not(windows))]
+        {
+            let active = self.scale_active();
+            note_scaled_flip(active, (w, h), (cw, ch));
+            if let Some(s) = self.scale.as_ref().filter(|_| active) {
+                let view = target.create_view(&Default::default());
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("flip-scaled"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                pass.set_pipeline(&s.shared.pipeline);
+                pass.set_bind_group(0, &s.bind, &[]);
+                pass.draw(0..3, 0..1);
+                return;
+            }
+        }
         if cw > w || ch > h {
             let view = target.create_view(&Default::default());
             let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -609,6 +723,188 @@ impl BackBuffer {
     }
 }
 
+/// **Item LNXFS1 — the scaled flip** (`client/docs/LINUX-NOTES.md` round 2b T5): off Windows a
+/// full-screen presentation is W × H (the preference's; pre-world the forced 800 × 600) on the
+/// platform's borderless full screen at the monitor's size, and `flip` draws the W × H back
+/// buffer over the whole client — stretched, not aspect-kept, linear filtering — as the
+/// monitor stretches retail's frame after its display-mode change to W × H. One fullscreen
+/// triangle, the sampler and the pipeline built once per process ([`ScalePipeline`], shared
+/// across back buffers); this back buffer's bind group. Windowed keeps VB2's 1:1 copy; the
+/// three black frames go through the same `flip`. [DERIVED — platform: retail's scale is the
+/// display's own, after a D3D9 mode change (`ui/widgets.md` §4.11.4.1, `ui/frontend.md`
+/// §3.2.1); Wayland cannot change modes, so the client scales.]
+#[cfg(not(windows))]
+pub struct ScaleBlit {
+    shared: std::sync::Arc<ScalePipeline>,
+    bind: wgpu::BindGroup,
+}
+
+/// Item LNXFS1 — the scaled flip's pipeline, layout and sampler for one swap-chain format.
+#[cfg(not(windows))]
+pub struct ScalePipeline {
+    format: wgpu::TextureFormat,
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+}
+
+#[cfg(not(windows))]
+impl ScalePipeline {
+    fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> ScalePipeline {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("flip-scaled"),
+            source: wgpu::ShaderSource::Wgsl(
+                r#"
+@group(0) @binding(0) var t: texture_2d<f32>;
+@group(0) @binding(1) var s: sampler;
+struct VOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f }
+@vertex fn vs(@builtin(vertex_index) i: u32) -> VOut {
+  var out: VOut;
+  let uv = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  out.pos = vec4f(uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0);
+  out.uv = uv;
+  return out;
+}
+@fragment fn fs(in: VOut) -> @location(0) vec4f {
+  return textureSample(t, s, in.uv);
+}
+"#
+                .into(),
+            ),
+        });
+        // Linear: the frame is stretched, as a monitor's scaler stretches a lower mode.
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            ..Default::default()
+        });
+        let layout = ac_render::renderer::texture_bind_group_layout(device, "flip-scaled");
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("flip-scaled"),
+            bind_group_layouts: &[&layout],
+            push_constant_ranges: &[],
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("flip-scaled"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            multiview: None,
+            cache: None,
+        });
+        ScalePipeline {
+            format,
+            pipeline,
+            layout,
+            sampler,
+        }
+    }
+}
+
+#[cfg(not(windows))]
+impl ScaleBlit {
+    fn new(
+        device: &wgpu::Device,
+        shared: std::sync::Arc<ScalePipeline>,
+        texture: &wgpu::Texture,
+    ) -> ScaleBlit {
+        let view = texture.create_view(&Default::default());
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("flip-scaled"),
+            layout: &shared.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&shared.sampler),
+                },
+            ],
+        });
+        ScaleBlit { shared, bind }
+    }
+}
+
+/// Item LNXFS1: whether the last flip scaled — one log line at each change.
+#[cfg(not(windows))]
+static SCALED_FLIP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Item LNXFS1 — one line when the scaled flip turns on or off.
+#[cfg(not(windows))]
+fn note_scaled_flip(active: bool, device: (u32, u32), client: (u32, u32)) {
+    use std::sync::atomic::Ordering::Relaxed;
+    if SCALED_FLIP.swap(active, Relaxed) == active {
+        return;
+    }
+    if active {
+        println!(
+            "display: full screen {}x{} scaled to the monitor's {}x{} (LNXFS1)",
+            device.0, device.1, client.0, client.1
+        );
+    } else {
+        println!(
+            "display: full screen scaling off — {}x{} presented 1:1 in {}x{} (LNXFS1)",
+            device.0, device.1, client.0, client.1
+        );
+    }
+}
+
+/// Item LNXFS1 — a window position in device coordinates: the identity on Windows and
+/// whenever no scale is active; under the scaled flip `x · W / client_w`, `y · H / client_h`,
+/// so everything that reads the cursor sees the W × H the frame was drawn at. Both
+/// `CursorMoved` arms go through here.
+pub fn client_to_device(back: Option<&BackBuffer>, x: f64, y: f64) -> (f64, f64) {
+    match back {
+        Some(b) if b.scale_active() => {
+            let (w, h) = b.device();
+            let (cw, ch) = b.client();
+            (
+                x * w as f64 / cw.max(1) as f64,
+                y * h as f64 / ch.max(1) as f64,
+            )
+        }
+        _ => (x, y),
+    }
+}
+
+/// Item LNXFS1 — the inverse of [`client_to_device`], for a pointer the client PLACES
+/// (`set_cursor_position` in device coordinates: the mouse-look warp and its restore): the
+/// identity whenever no scale is active.
+pub fn device_to_client(back: Option<&BackBuffer>, x: i32, y: i32) -> (i32, i32) {
+    match back {
+        Some(b) if b.scale_active() => {
+            let (w, h) = b.device();
+            let (cw, ch) = b.client();
+            (
+                (x as f64 * cw as f64 / w.max(1) as f64).round() as i32,
+                (y as f64 * ch as f64 / h.max(1) as f64).round() as i32,
+            )
+        }
+        _ => (x, y),
+    }
+}
+
 /// §3.10.5.2's back-buffer clamp: windowed, `Startup` / `ResetDevice` replace **both** W and H
 /// with the screen's when either axis exceeds it — the in-game change and every
 /// `ChangePresentation` (item VB2).
@@ -622,4 +918,158 @@ pub fn screen_clamped(window: &winit::window::Window, w: u32, h: u32) -> (u32, u
         }
     }
     (w, h)
+}
+
+/// On Windows the `Resized` event never touches the device or the swap chain
+/// (`ui/frontend.md` §3.2.2, item PS3c): the window's client size is what `ChangePresentation`'s
+/// own `SetWindowPos` gave it, synchronously, and the swap chain was configured at it then.
+#[cfg(windows)]
+pub fn swap_chain_follows_window(
+    _device: &wgpu::Device,
+    _surface: &wgpu::Surface<'static>,
+    _config: &wgpu::SurfaceConfiguration,
+    _back: &mut BackBuffer,
+    _client: (u32, u32),
+) -> bool {
+    false
+}
+
+/// **Item LNXWIN1 — the swap chain follows the window** (`client/docs/LINUX-NOTES.md` finding
+/// 3c / 3d). Off Windows the window's size is not always what the presentation change asked
+/// for (item LNXWIN2, round 2 finding 3: winit's `request_inner_size` is asynchronous on X11,
+/// where `Resized` finishes it, and synchronous on Wayland, where a stateful configure makes
+/// it answer the OLD size and a later configure can override it), so the presentation change
+/// may configure the swap chain at a client size the window does not keep; the `Resized`
+/// event carries the size the window actually got. Item
+/// VB2's rule (`render/pipeline.md` §3.10.5.2): the back buffer is the presentation's W × H,
+/// the swap chain is the CLIENT size, and `flip` copies 1:1 from the top-left — and a Vulkan
+/// swap chain's extent must equal the client area. So a non-zero client size that differs from
+/// the swap chain's re-makes the swap chain at it. The DEVICE (`config`'s W × H, the back
+/// buffer, the overlay, the depth target, the HUD's anchors) is untouched, and nothing is
+/// presented: §3.2.2's "a window resize never drives a device resize" holds — this is the swap
+/// chain, not the device. Answers whether it did. [DERIVED — platform]
+#[cfg(not(windows))]
+pub fn swap_chain_follows_window(
+    device: &wgpu::Device,
+    surface: &wgpu::Surface<'static>,
+    config: &wgpu::SurfaceConfiguration,
+    back: &mut BackBuffer,
+    client: (u32, u32),
+) -> bool {
+    if client.0 == 0 || client.1 == 0 || back.client() == client {
+        return false;
+    }
+    *back = back.renew(device, config, client);
+    back.configure(surface, device);
+    println!(
+        "window: client {}x{} — swap chain follows (LNXWIN1)",
+        client.0, client.1
+    );
+    true
+}
+
+/// **Item LNXWIN2 — the client size a windowed presentation change asked for, still owed by
+/// the window** (`client/docs/LINUX-NOTES.md` round 2 finding 3). Off Windows winit's
+/// `request_inner_size` is synchronous on Wayland — it answers `Some(new)` with no `Resized`,
+/// except while the window's last compositor configure is stateful (maximized / full screen /
+/// tiled), when it answers the OLD size — and asynchronous on X11, where `Resized` finishes
+/// it. A decoration change in the same tick (`set_window_style_for`, then the request) is
+/// answered ~19 ms later by the compositor's decoration configure, which winit applies at
+/// the OLD outer size as the client size, over the request. So the request is remembered and
+/// made again when a `Resized` lands at another size, at most [`MAX_RE_REQUESTS`] times per
+/// presentation change. Never set on Windows (`SetWindowPos` is synchronous), never for a
+/// full-screen request (the platform sizes its full screen; LNXWIN1). [DERIVED — platform]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PendingClient {
+    /// The client size asked for.
+    pub size: (u32, u32),
+    /// Re-requests made so far.
+    pub re_requests: u8,
+}
+
+/// Item LNXWIN2: re-requests per presentation change before the pending size is dropped.
+pub const MAX_RE_REQUESTS: u8 = 3;
+
+/// Item LNXWIN2 — what a presentation change's size request answered, said once per change,
+/// and the pending size it leaves: `Some` for a windowed request, `None` for a full-screen
+/// one or a window sent to the platform's full screen (LNXWIN1's Borderless fit).
+#[cfg(not(windows))]
+pub fn note_size_request(
+    full_screen: bool,
+    asked: (u32, u32),
+    answered: (u32, u32),
+) -> Option<PendingClient> {
+    if full_screen {
+        // Item LNXFS1: no size request while full screen; the client is the window's.
+        println!(
+            "window: asked {}x{} — full screen, no request; client {}x{} (LNXWIN2)",
+            asked.0, asked.1, answered.0, answered.1
+        );
+        return None;
+    }
+    if crate::play::win32::platform_full_screen_requested() {
+        println!(
+            "window: asked {}x{} — the platform's full screen, request answered {}x{} (LNXWIN2)",
+            asked.0, asked.1, answered.0, answered.1
+        );
+        return None;
+    }
+    println!(
+        "window: asked {}x{} — request answered {}x{} (LNXWIN2)",
+        asked.0, asked.1, answered.0, answered.1
+    );
+    Some(PendingClient {
+        size: asked,
+        re_requests: 0,
+    })
+}
+
+/// On Windows `ChangePresentation`'s `SetWindowPos` sizes the client synchronously (§3.2.2
+/// `[G5]`): nothing is pending, nothing said (item LNXWIN2 is off Windows only).
+#[cfg(windows)]
+pub fn note_size_request(_: bool, _: (u32, u32), _: (u32, u32)) -> Option<PendingClient> {
+    None
+}
+
+/// Item LNXWIN2 — a `Resized` at `client` against the pending size: equal → the request took
+/// and nothing is pending; different → the size is requested again (the compositor's configure
+/// overrode it), up to [`MAX_RE_REQUESTS`] times, then dropped and said. Answers the size a
+/// synchronous re-request applied — the caller's swap chain follows it as it follows a
+/// `Resized` — or `None` (asynchronous: `Resized` finishes it; or no re-request).
+#[cfg(not(windows))]
+pub fn follow_pending(
+    window: &winit::window::Window,
+    pending: &mut Option<PendingClient>,
+    client: (u32, u32),
+) -> Option<(u32, u32)> {
+    let p = pending.as_mut()?;
+    if client == p.size {
+        *pending = None;
+        return None;
+    }
+    if p.re_requests >= MAX_RE_REQUESTS {
+        println!(
+            "window: {}x{} not reached after {} re-requests — the window stays {}x{} (LNXWIN2)",
+            p.size.0, p.size.1, MAX_RE_REQUESTS, client.0, client.1
+        );
+        *pending = None;
+        return None;
+    }
+    p.re_requests += 1;
+    println!(
+        "window: re-requested {}x{} after a {}x{} configure (LNXWIN2)",
+        p.size.0, p.size.1, client.0, client.1
+    );
+    let want = winit::dpi::PhysicalSize::new(p.size.0, p.size.1);
+    window.request_inner_size(want).map(|s| (s.width, s.height))
+}
+
+/// On Windows nothing is ever pending (item LNXWIN2 is off Windows only).
+#[cfg(windows)]
+pub fn follow_pending(
+    _: &winit::window::Window,
+    _: &mut Option<PendingClient>,
+    _: (u32, u32),
+) -> Option<(u32, u32)> {
+    None
 }

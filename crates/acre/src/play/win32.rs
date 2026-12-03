@@ -736,7 +736,7 @@ pub use input_imp::{double_click_values, keyboard_repeat_values};
 /// [DERIVED — the mode source; the filter, dedupe, order and the empty fallback are the
 /// caller's, as stated]
 #[cfg(windows)]
-pub fn display_modes() -> Vec<(u32, u32, u32)> {
+pub fn display_modes(_: Option<&winit::window::Window>) -> Vec<(u32, u32, u32)> {
     use windows_sys::Win32::Graphics::Gdi::{EnumDisplaySettingsW, DEVMODEW};
     let mut out = Vec::new();
     let mut i = 0u32;
@@ -757,10 +757,80 @@ pub fn display_modes() -> Vec<(u32, u32, u32)> {
     out
 }
 
-/// No display-mode query on this platform: the caller's stated empty fallback applies.
+/// Item LNXRES1 — the resolution list off Windows, as `(w, h, 32)`: the window's current
+/// monitor's `video_modes()` sizes (X11 lists the real modes; Wayland usually only the current
+/// one), the monitor's own size, and [`STANDARD_SIZES`] that fit inside the monitor. No monitor
+/// (no window yet, or none reported) → empty, the caller's stated fallback. The filter, dedupe
+/// and pixel-count order stay the caller's (`resolution_entries`); nothing here puts the
+/// monitor's size first. [DERIVED — platform: `ui/widgets.md` §4.11.1 states the D3D adapter's
+/// `EnumAdapterModes` walk; this platform has no D3D9 adapter, and Wayland exposes no
+/// switchable modes, so the standard sizes stand in for the modes a display would list.]
+/// Item LNXRES2: the monitor is the window's current one, else the primary (always `None`
+/// on Wayland), else the first available — `current_monitor()` is `None` until the window is
+/// mapped, which is why the caller rebuilds the list once the window has one.
 #[cfg(not(windows))]
-pub fn display_modes() -> Vec<(u32, u32, u32)> {
-    Vec::new()
+pub fn display_modes(window: Option<&winit::window::Window>) -> Vec<(u32, u32, u32)> {
+    let Some(m) = window.and_then(|w| {
+        w.current_monitor()
+            .or_else(|| w.primary_monitor())
+            .or_else(|| w.available_monitors().next())
+    }) else {
+        return Vec::new();
+    };
+    let ms = m.size();
+    let mut out: Vec<(u32, u32, u32)> = m
+        .video_modes()
+        .map(|v| (v.size().width, v.size().height, 32))
+        .collect();
+    out.push((ms.width, ms.height, 32));
+    out.extend(
+        STANDARD_SIZES
+            .iter()
+            .filter(|&&(w, h)| w <= ms.width && h <= ms.height)
+            .map(|&(w, h)| (w, h, 32)),
+    );
+    out
+}
+
+/// Item LNXRES1: the standard sizes offered off Windows, those that fit the monitor.
+#[cfg(not(windows))]
+const STANDARD_SIZES: [(u32, u32); 19] = [
+    (800, 600),
+    (1024, 768),
+    (1152, 864),
+    (1280, 720),
+    (1280, 800),
+    (1280, 960),
+    (1280, 1024),
+    (1366, 768),
+    (1440, 900),
+    (1600, 900),
+    (1600, 1200),
+    (1680, 1050),
+    (1920, 1080),
+    (1920, 1200),
+    (2560, 1080),
+    (2560, 1440),
+    (2560, 1600),
+    (3440, 1440),
+    (3840, 2160),
+];
+
+/// The full-screen presentation's W × H for the `w × h` preference: on Windows the mode of
+/// that size is set (item FS1), so the pair is answered unchanged.
+#[cfg(windows)]
+pub fn full_screen_size(_: &winit::window::Window, w: u32, h: u32) -> (u32, u32) {
+    (w, h)
+}
+
+/// Item LNXFS1 — off Windows the full-screen presentation is the preference's W × H too
+/// (pre-world the forced 800 × 600): the window is the platform's borderless full screen at
+/// the monitor's size, Wayland cannot change display modes, and `BackBuffer::flip` scales
+/// the W × H frame to fill it, as the monitor scales retail's frame after its mode change
+/// (`client/docs/LINUX-NOTES.md` round 2b T5). Supersedes LNXWIN1's native-size rule.
+#[cfg(not(windows))]
+pub fn full_screen_size(_: &winit::window::Window, w: u32, h: u32) -> (u32, u32) {
+    (w, h)
 }
 
 /// Item FGLOG1 — when the boot activation ran, so the first focus events after it can be
@@ -803,40 +873,98 @@ pub use imp::{
 
 #[cfg(not(windows))]
 mod imp {
-    use winit::window::Window;
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    use winit::window::{Fullscreen, Window};
     /// No Win32 on this platform: the flag word is reported as absent.
     pub const RESIZE_FLAGS: u32 = 0;
+    /// Item LNXWIN1: whether the presentation is full screen — what [`set_display_mode`]
+    /// last recorded, read by [`is_full_screen`].
+    static MODE_SET: AtomicBool = AtomicBool::new(false);
+    /// Item LNXWIN2: whether the window was last SENT to the platform's full screen
+    /// ([`restyle_full_screen`] `true`, or [`change_presentation_resize`]'s Borderless fit) —
+    /// what was asked, where winit's `fullscreen()` reports the last compositor configure,
+    /// which lands later. A size request while this is set is the platform's to drop
+    /// (LNXWIN1), so no pending size is kept for it.
+    static PLATFORM_FS: AtomicBool = AtomicBool::new(false);
+    /// Item LNXWIN2: the window was last sent to the platform's full screen.
+    pub fn platform_full_screen_requested() -> bool {
+        PLATFORM_FS.load(Relaxed)
+    }
     pub fn set_class_background_black(_: &Window) -> Option<bool> {
         None
     }
     pub fn class_background_is_black(_: &Window) -> Option<bool> {
         None
     }
+    /// Item LNXWIN1: no Win32 move-and-size on this platform, so `None` — the caller's
+    /// `request_inner_size` fallback runs (item LNXWIN2: synchronous on Wayland, where a
+    /// stateful configure makes it answer the old size and a later configure can override it;
+    /// asynchronous on X11, where `Resized` finishes it) and the `Resized` event re-makes the
+    /// swap chain at the client size the window got
+    /// ([`crate::play::resolution::swap_chain_follows_window`]).
+    /// ADR 0005 D7, windowed: a Borderless in-world window (`at` is `Some` exactly then)
+    /// whose presentation equals its monitor's size goes to the platform's borderless full
+    /// screen on that monitor — D7's "a monitor-resolution window fits the screen", and the
+    /// one way Wayland places it. Any other windowed size stays an undecorated window whose
+    /// position is the platform's (Wayland ignores `set_outer_position`; X11 honours it).
+    /// Item LNXFS1, full screen: NO size request — the platform's full screen has the
+    /// monitor's size (its configure lands later and `Resized` follows it); the client
+    /// answered is the window's now, and the W × H presentation is scaled into it by
+    /// `BackBuffer::flip`. [DERIVED — platform: §3.2.2 `[G5]`'s `SetWindowPos` placement is
+    /// Win32's.]
     pub fn change_presentation_resize(
-        _: &Window,
-        _: u32,
-        _: u32,
-        _: Option<(i32, i32)>,
-        _: bool,
-        _: bool,
+        window: &Window,
+        client_w: u32,
+        client_h: u32,
+        at: Option<(i32, i32)>,
+        full_screen: bool,
+        _outgoing_full_screen: bool,
     ) -> Option<(u32, u32)> {
+        if full_screen {
+            let s = window.inner_size();
+            return Some((s.width, s.height));
+        }
+        if at.is_some() {
+            let monitor = window
+                .current_monitor()
+                .or_else(|| window.primary_monitor());
+            let fits = monitor
+                .as_ref()
+                .is_some_and(|m| (m.size().width, m.size().height) == (client_w, client_h));
+            if fits {
+                PLATFORM_FS.store(true, Relaxed);
+                window.set_fullscreen(Some(Fullscreen::Borderless(monitor)));
+            }
+        }
         None
     }
-    /// No Win32 restyle on this platform (§3.2.2's `0x92000000` is Win32's).
-    pub fn restyle_full_screen(_: &Window, _: bool) -> bool {
-        false
-    }
-    /// No display-mode change on this platform: entering full screen fails, and the caller
-    /// serves the presentation windowed and says so (ADR 0005 D5). [DERIVED — platform,
-    /// item FS1: the § states the D3D9 / Win32 mode change only.]
-    pub fn set_display_mode(mode: Option<(u32, u32, u32)>) -> Result<(), i32> {
-        match mode {
-            Some(_) => Err(-1),
-            None => Ok(()),
+    /// Item LNXWIN1 — `Device::ChangePresentation`'s full-screen restyle through the platform
+    /// layer: `true` → the platform's borderless full screen over the window's current
+    /// monitor (`ui/frontend.md` §3.2.2's `0x92000000` is Win32's); `false` → the plain
+    /// window back, when it was full screen (a Borderless-at-monitor-size window included, so
+    /// the logout resize leaves full screen before the titled 800×600 comes back).
+    /// [DERIVED — platform]
+    pub fn restyle_full_screen(window: &Window, full_screen: bool) -> bool {
+        if full_screen {
+            PLATFORM_FS.store(true, Relaxed);
+            window.set_fullscreen(Some(Fullscreen::Borderless(window.current_monitor())));
+        } else if PLATFORM_FS.swap(false, Relaxed) || window.fullscreen().is_some() {
+            window.set_fullscreen(None);
         }
+        true
     }
+    /// Item LNXWIN1 — no display-mode change on this platform (Wayland has none): entering
+    /// full screen SUCCEEDS with no mode change, the window being [`restyle_full_screen`]'s
+    /// borderless full screen, and the W × H presentation is scaled to it (item LNXFS1,
+    /// `BackBuffer::flip`). `Some` records the state [`is_full_screen`] reads; `None` clears
+    /// it. [DERIVED — platform, item FS1: the § states the D3D9 / Win32 mode change only.]
+    pub fn set_display_mode(mode: Option<(u32, u32, u32)>) -> Result<(), i32> {
+        MODE_SET.store(mode.is_some(), Relaxed);
+        Ok(())
+    }
+    /// Whether the live presentation is full screen (item LNXWIN1; FS1's reader).
     pub fn is_full_screen() -> bool {
-        false
+        MODE_SET.load(Relaxed)
     }
     /// No display mode off Windows (item FS1), so none to suspend (item FS2).
     pub fn suspend_display_mode() -> Result<bool, i32> {
@@ -916,7 +1044,8 @@ pub use imp::{
     boot_show_and_activate, caret_blink_time_ms, change_presentation_frame,
     change_presentation_resize, class_background_is_black, double_click_values,
     get_string_from_clipboard, hook_size_move, is_full_screen, keyboard_repeat_values,
-    minimize_window, release_capture, restyle_full_screen, resume_display_mode,
-    send_string_to_clipboard, set_arrow_cursor, set_capture, set_class_background_black,
-    set_display_mode, suspend_display_mode, take_size_move, RESIZE_FLAGS,
+    minimize_window, platform_full_screen_requested, release_capture, restyle_full_screen,
+    resume_display_mode, send_string_to_clipboard, set_arrow_cursor, set_capture,
+    set_class_background_black, set_display_mode, suspend_display_mode, take_size_move,
+    RESIZE_FLAGS,
 };

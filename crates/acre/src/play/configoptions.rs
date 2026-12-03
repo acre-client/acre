@@ -369,6 +369,9 @@ pub struct MenuOpt {
 #[derive(Debug, Default)]
 pub struct ConfigOptionsPage {
     pub built: bool,
+    /// Item LNXRES2 (off Windows): the Resolution menu's entries were rebuilt from the
+    /// window's monitor once it had one. Never set on Windows.
+    pub resolution_rebuilt: bool,
     pub shown: bool,
     pub toggles: Vec<ToggleOpt>,
     pub sliders: Vec<SliderOpt>,
@@ -571,7 +574,8 @@ impl App {
         if self.config_options.built {
             return;
         }
-        let modes = crate::play::win32::display_modes();
+        // Item LNXRES1: the window's monitor is the mode source off Windows; Windows ignores it.
+        let modes = crate::play::win32::display_modes(self.gfx.as_ref().map(|g| g.window.as_ref()));
         let tree = match self.ui.build_config_page(&modes) {
             Ok(t) => t,
             Err(e) => {
@@ -632,6 +636,65 @@ impl App {
         self.config_options_refresh();
         self.config_options_on_option_changed();
     }
+
+    /// **Item LNXRES2 — the Resolution list off Windows, rebuilt once the window has a
+    /// monitor** (`client/docs/LINUX-NOTES.md` round 2 finding 2). The page is built inside
+    /// `build_app` with no window (`display_modes(None)` answers empty, so the list is the
+    /// always-added 1024×768 alone), and `adopt_gfx` comes after; winit's `primary_monitor()`
+    /// is always `None` on Wayland and `current_monitor()` is `None` until the window is
+    /// mapped. So at the first point the window has a monitor (`adopt_gfx` when
+    /// `current_monitor()` answers, else the first `Resized`) the `Display.Resolution` menu's
+    /// values and labels are rebuilt from `display_modes(Some(window))` through the same
+    /// `resolution_entries` / `config_menu_set_entries` path — the old popup destroyed first
+    /// (item UH1), the plate re-selected by `m_current`. Once. Windows: the page is built
+    /// exactly as before and this body never runs. [DERIVED — platform: §4.11.1's list is
+    /// built once at start-up from a D3D adapter that needs no window.]
+    #[cfg(not(windows))]
+    pub fn rebuild_resolution_list_once(&mut self) {
+        if self.config_options.resolution_rebuilt || !self.config_options.built {
+            return;
+        }
+        let Some(window) = self.gfx.as_ref().map(|g| g.window.clone()) else {
+            return;
+        };
+        let modes = crate::play::win32::display_modes(Some(&window));
+        if modes.is_empty() {
+            // No monitor yet: the next `Resized` tries again.
+            return;
+        }
+        let Some(i) = self
+            .config_options
+            .menus
+            .iter()
+            .position(|m| m.key == "Display.Resolution")
+        else {
+            return;
+        };
+        let (labels, values): (Vec<String>, Vec<u32>) =
+            resolution_entries(&modes).into_iter().unzip();
+        self.log(&format!(
+            "Config tab: Resolution list rebuilt from the window's monitor — {} resolutions \
+             (LNXRES2)",
+            values.len()
+        ));
+        self.config_menu_close(i);
+        if let Some(popup) = self.config_options.menus[i].popup.take() {
+            self.ui.gameplay.destroy_subtree(popup);
+        }
+        let m = &mut self.config_options.menus[i];
+        m.list = None;
+        m.rows = Vec::new();
+        m.labels = labels;
+        m.values = values;
+        self.config_options.resolution_rebuilt = true;
+        self.config_menu_set_entries(i);
+        self.config_menu_refresh(i);
+    }
+
+    /// Windows builds the list once at start-up (§4.11.1); nothing to rebuild (item LNXRES2
+    /// is off Windows only).
+    #[cfg(windows)]
+    pub fn rebuild_resolution_list_once(&mut self) {}
 
     /// `m_current = GetValue()` — the store's value — for every row, and `m_saved` too
     /// when `snapshot`.

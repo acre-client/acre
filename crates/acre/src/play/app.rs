@@ -509,7 +509,11 @@ impl Args {
     /// at shutdown writes the variables as they stand. So the CLI's display pair and its
     /// render overrides are written INTO the store here, once — and the writers below
     /// never write the window's state back over it.
-    pub fn apply_user_files(&mut self, up: crate::userfiles::StartUp) {
+    ///
+    /// Item LOGHDR1: the resolved pair is what the console log's header names, so the
+    /// binary calls this BEFORE it starts the log; the render-preferences error (if any)
+    /// is returned for the caller to print once the log is running, as it was printed.
+    pub fn apply_user_files(&mut self, up: crate::userfiles::StartUp) -> Result<(), String> {
         let mut prefs = up.prefs;
         let store = prefs.display_preferences();
         let resolved = display::resolved(
@@ -525,9 +529,8 @@ impl Args {
         }
         self.preferences = prefs;
         self.user_files = Some(up.files);
-        if let Err(e) = self.fold_render_overrides() {
-            println!("render preferences: {e}");
-        }
+        self.fold_render_overrides()
+            .map_err(|e| format!("render preferences: {e}"))
     }
 
     /// The keymap FILE's bytes, when one sits in the user-file folder
@@ -944,6 +947,9 @@ pub struct GfxCarry {
     /// HUD's, carried across the swaps with the window.
     pub ui: crate::play::uiquads::UiQuads,
     pub cursor_cache: HashMap<(u32, (u16, u16)), winit::window::CustomCursor>,
+    /// Item LNXWIN2 (off Windows; always `None` on Windows): the windowed client size the last
+    /// presentation change asked for, until a `Resized` confirms it.
+    pub pending_client: Option<crate::play::resolution::PendingClient>,
 }
 
 pub struct Gfx {
@@ -969,6 +975,9 @@ pub struct Gfx {
     pub overlay: Overlay,
     /// The UI's surface objects as quads — one per owner (item DD1, ADR 0013 C1).
     pub ui: crate::play::uiquads::UiQuads,
+    /// Item LNXWIN2 (off Windows; always `None` on Windows): the windowed client size the last
+    /// presentation change asked for, until a `Resized` confirms it.
+    pub pending_client: Option<crate::play::resolution::PendingClient>,
 }
 
 // -------------------------------------------------------------------------------------
@@ -2693,6 +2702,24 @@ impl App {
         }
         #[cfg(not(windows))]
         let _ = big_icon;
+        // Item LNXICON1 (`client/docs/LINUX-NOTES.md` finding 1): on Wayland the desktop
+        // matches the window's APP ID to a `.desktop` file for the icon (there is no
+        // per-window icon), so the id is set explicitly to `acre` — winit's default is the
+        // binary's name, which a rename would change. `packaging/linux/` installs the
+        // matching `acre.desktop` + icon. winit's free-Unix target list (its own gate).
+        #[cfg(any(
+            target_os = "linux",
+            target_os = "dragonfly",
+            target_os = "freebsd",
+            target_os = "netbsd",
+            target_os = "openbsd"
+        ))]
+        {
+            use winit::platform::wayland::WindowAttributesExtWayland;
+            use winit::platform::x11::WindowAttributesExtX11;
+            attrs = WindowAttributesExtWayland::with_name(attrs, "acre", "acre");
+            attrs = WindowAttributesExtX11::with_name(attrs, "acre", "acre");
+        }
         // Item AI1 (2026-10-03): a borderless window is never left at Windows'
         // default (cascading) place — with no title bar it could not be moved back. It
         // opens at the PRIMARY monitor's top-left (ours remembers no last monitor), and
@@ -2851,6 +2878,7 @@ impl App {
             ui,
             // Filled by [`App::boot_cursor`] once the interface is open.
             cursor_cache: HashMap::new(),
+            pending_client: None,
         })
     }
 
@@ -2946,7 +2974,12 @@ impl App {
             world,
             overlay: carry.overlay,
             ui,
+            pending_client: carry.pending_client,
         });
+        // Item LNXRES2 (off Windows only; a no-op on Windows): the Resolution list from the
+        // window's monitor, now that there is a window — or at the first `Resized` if it
+        // has no monitor yet.
+        self.rebuild_resolution_list_once();
         Ok(())
     }
 
@@ -4087,12 +4120,18 @@ pub fn apply_presentation(
         placed.then_some(crate::play::win32::RESIZE_FLAGS),
         brush_black,
     );
+    // Item LNXWIN2 (off Windows; `None` on Windows): what the request answered, said, and
+    // the windowed size the window still owes until a `Resized` confirms it.
+    g.pending_client = crate::play::resolution::note_size_request(
+        c.full_screen,
+        (pw, ph),
+        (got.width, got.height),
+    );
     // Item VB2 (§3.10.5.2 CLIENT (2)): the presentation and its back buffer are W x H; the
     // client area the window got sizes the swap chain only.
     g.config.width = pw.max(1);
     g.config.height = ph.max(1);
-    g.back =
-        crate::play::resolution::BackBuffer::new(&g.device, &g.config, (got.width, got.height));
+    g.back = g.back.renew(&g.device, &g.config, (got.width, got.height));
     // `ResetDevice` with `D3DSWAPEFFECT_DISCARD` (`pipeline.md` §3.10.2): the
     // swap chain is rebuilt at the new size and the old bits are gone — nothing
     // here presents, scales or copies them (§3.2.2's `SWP_NOCOPYBITS`).
@@ -4168,6 +4207,9 @@ impl ApplicationHandler for App {
                 // RESET, which is `apply_presentation`'s and `adopt_gfx`'s.
                 // Item VB2: the echo is of the swap chain's client size; the device is W x H.
                 let device = self.gfx.as_ref().map(|g| g.back.client());
+                // Item LNXRES2 (off Windows only; a no-op on Windows): a mapped window has a
+                // monitor — the Resolution list, if `adopt_gfx` found none.
+                self.rebuild_resolution_list_once();
                 if size.width == 0 || size.height == 0 {
                     // `SIZE_MINIMIZED` → `Deactivate`: `m_bIsActiveApp` clear, so
                     // `DoFrameSleep` pads each frame to 99 ms (`pipeline.md` §3.10.1,
@@ -4176,6 +4218,19 @@ impl ApplicationHandler for App {
                 } else if device == Some((size.width, size.height)) {
                     // The echo of our own presentation change: the device is
                     // already at this size and the ledger already holds it.
+                } else if self.gfx.as_mut().is_some_and(|g| {
+                    // Item LNXWIN1 (off Windows only; `false` on Windows): the window's
+                    // size is not the one the presentation change asked for (LNXWIN2), so
+                    // the swap chain is re-made at the client size the window got. The
+                    // device stays W x H.
+                    crate::play::resolution::swap_chain_follows_window(
+                        &g.device,
+                        &g.surface,
+                        &g.config,
+                        &mut g.back,
+                        (size.width, size.height),
+                    )
+                }) {
                 } else if !self.resized_report_made {
                     // A size the presentation did not set (the OS: a DPI or
                     // monitor change — the window is not user-resizable). Retail
@@ -4185,6 +4240,27 @@ impl ApplicationHandler for App {
                         "window: the OS resized the window to {}x{} — the device stays at {:?} (§3.2.2: a window resize never drives a device resize)",
                         size.width, size.height, device
                     );
+                }
+                // Item LNXWIN2 (off Windows only; nothing pending on Windows): the size the
+                // presentation change asked for is requested again when the compositor's
+                // configure landed another; a synchronous answer re-makes the swap chain at
+                // it, as a `Resized` would.
+                if size.width != 0 && size.height != 0 {
+                    if let Some(g) = self.gfx.as_mut() {
+                        if let Some(c) = crate::play::resolution::follow_pending(
+                            &g.window,
+                            &mut g.pending_client,
+                            (size.width, size.height),
+                        ) {
+                            crate::play::resolution::swap_chain_follows_window(
+                                &g.device,
+                                &g.surface,
+                                &g.config,
+                                &mut g.back,
+                                c,
+                            );
+                        }
+                    }
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
@@ -4218,7 +4294,14 @@ impl ApplicationHandler for App {
                 self.handle_notices(n);
             }
             WindowEvent::CursorMoved { position, .. } => {
-                self.cursor = (position.x as f32, position.y as f32);
+                // Item LNXFS1: device coordinates — the identity on Windows and whenever no
+                // scale is active; under the scaled full-screen flip the client's scale.
+                let (x, y) = crate::play::resolution::client_to_device(
+                    self.gfx.as_ref().map(|g| &g.back),
+                    position.x,
+                    position.y,
+                );
+                self.cursor = (x as f32, y as f32);
                 // `WM_MOUSEMOVE` only stores the point (§3.11.8): `GetInput`'s tail delivers
                 // ONE move per frame (`App::get_input_pointer`, item MK1), and in mouse-look
                 // mode the frame's delta to the mouse-look handler instead.

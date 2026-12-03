@@ -1,10 +1,15 @@
 # Item PUB4: a pushed tag `v<version>` builds the release exe here, from this repo's source, and
 # publishes it as the GitHub Release for that tag. Nothing is uploaded from a local build.
+# Item LNXREL1: a second job then builds the Linux binary on an Ubuntu runner and adds a tarball
+# (`acre-<version>-linux-x86_64.tar.gz`: the binary, the desktop entry, its install script and the
+# icon) to that same Release. ubuntu-24.04 is named on purpose: the binary links the runner's glibc
+# (2.39), so it runs on any distribution with that glibc or newer; a newer runner would raise the
+# floor without anyone noticing.
 #
-# The build is the dist build (`tools/build-release.sh`: the `dist` profile and feature, the local
-# source paths remapped out of the exe), written into `dist/` through `ACRE_DIST_DIR`. The exe's
+# Both builds are the dist build (`tools/build-release.sh`: the `dist` profile and feature, the local
+# source paths remapped out of the exe), written into `dist/` through `ACRE_DIST_DIR`. The binary's
 # `--version` line must read exactly `acre <tag without v> (<the tag's short sha>)` -- the version
-# the source carries, a clean tree -- or no Release is made.
+# the source carries, a clean tree -- or no Release is made (Windows) / nothing is uploaded (Linux).
 name: release
 
 on:
@@ -67,3 +72,62 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" dist/acre.exe dist/SHA256SUMS.txt \
             --title "acre ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
+
+  linux:
+    needs: release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The one build-time system dependency (linux-check.yml has the reasoning).
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev
+
+      - name: Toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+          cargo --version
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-dist-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-dist-
+
+      - name: Dist build
+        env:
+          ACRE_DIST_DIR: dist
+        run: sh tools/build-release.sh
+
+      - name: Version equals the tag
+        run: |
+          want="acre ${GITHUB_REF_NAME#v} ($(git rev-parse --short=7 HEAD))"
+          got=$(timeout 60 dist/acre --version)
+          echo "bin:  $got"
+          echo "want: $want"
+          [ "$got" = "$want" ]
+
+      # One folder, named like the tarball, so it extracts beside nothing else. install-desktop.sh
+      # finds the icon beside itself (packaging/linux/install-desktop.sh) and the user runs it as
+      # `sh install-desktop.sh ./acre` from wherever they put the folder (the DATs' folder, item INSTDIR1).
+      - name: Tarball
+        run: |
+          name="acre-${GITHUB_REF_NAME#v}-linux-x86_64"
+          mkdir -p "pkg/$name"
+          cp dist/acre dist/VERSION.txt packaging/linux/acre.desktop packaging/linux/install-desktop.sh \
+             crates/acre/assets/acre_256.png "pkg/$name/"
+          tar -C pkg -czf "dist/$name.tar.gz" "$name"
+          (cd dist && sha256sum "$name.tar.gz" > SHA256SUMS-linux.txt && cat SHA256SUMS-linux.txt)
+          echo "NAME=$name" >> "$GITHUB_ENV"
+
+      - name: Add to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" "dist/$NAME.tar.gz" dist/SHA256SUMS-linux.txt --clobber

@@ -33,9 +33,17 @@
 //! ONE pipe, the file and the console carry the lines in exactly the order the
 //! process wrote them — better than two pipes could do; the one thing lost is
 //! that a shell's separate `2>` redirection of stderr sees nothing while the
-//! log runs (stderr is merged into the console with stdout). Other platforms
-//! compile to a refusal (`start` returns `Err`) and the launch goes on without
-//! a log.
+//! log runs (stderr is merged into the console with stdout).
+//!
+//! **How (Unix, item LNXLOG1):** the same shape over file descriptors — one
+//! `pipe()` whose write end is `dup2`'d over fds 1 and 2 (the originals kept as
+//! `dup`s for the restore), a reader thread that appends each chunk to the file
+//! and re-emits it, bytes as they came, to the saved original stdout fd (no
+//! UTF-16 on Unix: the terminal takes UTF-8). The ordering property is the
+//! same, one pipe under both streams. A write to a closed or absent terminal
+//! is ignored, so a launch with no stdout keeps the file alone (as the Windows
+//! windowed-subsystem launch does). Any other platform compiles to a refusal
+//! (`start` returns `Err`) and the launch goes on without a log.
 //!
 //! **Never a secret:** the client prints the password only as
 //! `password: -v (N chars)`; [`launch_line`] rewrites the value of `-v` (and of the GLS
@@ -119,30 +127,76 @@ pub fn launch_line<I: IntoIterator<Item = String>>(argv: I) -> String {
     out.join(" ")
 }
 
+/// Where a header value came from (item LOGHDR1): the command line's switch, the
+/// `Display.*` row of `acre-UserPreferences.ini`, or the command line's own default
+/// (a run that reads no user files).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    CommandLine,
+    UserPreferences,
+    Default,
+}
+
+/// The PLAY presentation the header names, as resolved by the one place that resolves
+/// it (`Args::apply_user_files` → `display::resolved`; item LOGHDR1) — never a value
+/// re-derived here — and where each half came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InForce {
+    pub size: (u32, u32),
+    pub size_from: Source,
+    pub full_screen: bool,
+    pub full_screen_from: Source,
+    pub debug_line: bool,
+}
+
+impl InForce {
+    /// The header's `in force:` line: `--size WxH (command line)` or `Resolution WxH
+    /// (UserPreferences)` or `--size WxH (default)`; then `--fullscreen (command line)`
+    /// or `FullScreen True|False (UserPreferences)` (the default arm says `--fullscreen`
+    /// only when it is on); then `--debug-line` when on.
+    pub fn line(&self) -> String {
+        let (w, h) = self.size;
+        let mut parts = vec![match self.size_from {
+            Source::CommandLine => format!("--size {w}x{h} (command line)"),
+            Source::UserPreferences => format!("Resolution {w}x{h} (UserPreferences)"),
+            Source::Default => format!("--size {w}x{h} (default)"),
+        }];
+        match self.full_screen_from {
+            Source::CommandLine => parts.push("--fullscreen (command line)".to_string()),
+            Source::UserPreferences => parts.push(format!(
+                "FullScreen {} (UserPreferences)",
+                if self.full_screen { "True" } else { "False" }
+            )),
+            Source::Default => {
+                if self.full_screen {
+                    parts.push("--fullscreen".to_string());
+                }
+            }
+        }
+        if self.debug_line {
+            parts.push("--debug-line".to_string());
+        }
+        format!("in force: {}", parts.join("; "))
+    }
+}
+
 /// The header's lines: the build, the launch time, the launch line (no
-/// password), the size and flags in force, the user-file folder. The caller appends
-/// the install folder and the rule that picked it (item INSTDIR1,
-/// `crate::install::install_line`), so a wrong pick is in the log's first lines.
+/// password), the presentation and flags in force with their sources (item LOGHDR1),
+/// the user-file folder. The caller appends the install folder and the rule that picked
+/// it (item INSTDIR1, `crate::install::install_line`), so a wrong pick is in the log's
+/// first lines.
 pub fn header_lines(
     build: &str,
     unix: i64,
     launch: &str,
-    size: (u32, u32),
-    full_screen: bool,
-    debug_line: bool,
+    in_force: &InForce,
     user_files: Option<&Path>,
 ) -> Vec<String> {
     let (y, mo, d, h, mi, s) = crate::panels::launched::local_time(unix);
     vec![
         format!("acre console log — build {build} — {y:04}-{mo:02}-{d:02} {h:02}:{mi:02}:{s:02} (local)"),
         format!("launch: {launch}"),
-        format!(
-            "in force: --size {}x{}{}{}",
-            size.0,
-            size.1,
-            if full_screen { " --fullscreen" } else { "" },
-            if debug_line { " --debug-line" } else { "" }
-        ),
+        in_force.line(),
         match user_files {
             Some(p) => format!("user files: {}", p.display()),
             None => "user files: none (an offline run)".to_string(),
@@ -207,7 +261,7 @@ pub fn drain() {
     let Ok(slot) = ACTIVE.try_lock() else {
         return;
     };
-    #[cfg(windows)]
+    #[cfg(any(windows, unix))]
     if let Some(t) = slot.as_ref().and_then(|l| l.tee.as_ref()) {
         if std::thread::current().name() != Some(READER_THREAD) {
             t.inner.drain();
@@ -251,6 +305,8 @@ struct ConsoleLog {
 struct Tee {
     #[cfg(windows)]
     inner: win::Installed,
+    #[cfg(unix)]
+    inner: unix::Installed,
 }
 
 impl Tee {
@@ -261,13 +317,20 @@ impl Tee {
         })
     }
 
-    #[cfg(not(windows))]
+    #[cfg(unix)]
+    fn install(file: File) -> Result<Tee, String> {
+        Ok(Tee {
+            inner: unix::install(file)?,
+        })
+    }
+
+    #[cfg(not(any(windows, unix)))]
     fn install(_file: File) -> Result<Tee, String> {
-        Err("console log: only built for Windows (the tee installs a Win32 std handle)".into())
+        Err("console log: only built for Windows and Unix (the tee installs a std handle)".into())
     }
 
     fn uninstall(self) {
-        #[cfg(windows)]
+        #[cfg(any(windows, unix))]
         self.inner.uninstall();
     }
 }
@@ -473,6 +536,248 @@ mod win {
             }
             if let Some(r) = self.reader.take() {
                 let _ = r.join();
+            }
+        }
+    }
+}
+
+/// Item LNXLOG1: the tee over file descriptors — `mod win`'s shape with `pipe` /
+/// `dup2` for `CreatePipe` / `SetStdHandle`. [DERIVED — platform] the Windows arm
+/// states Win32 calls; this is the POSIX twin of the same tooling, no retail
+/// counterpart on either (CL1's tooling row covers both arms).
+#[cfg(unix)]
+mod unix {
+    use super::{emit, ConsoleSink};
+    use std::fs::File;
+    use std::io::{Read, Write};
+    use std::os::fd::FromRawFd;
+    use std::thread::JoinHandle;
+
+    /// A descriptor absent at install (a launch with fd 1 or 2 closed): nothing is
+    /// restored over it, and the sink writes nowhere.
+    const NONE: libc::c_int = -1;
+
+    pub(super) struct Installed {
+        /// `dup`s of the original fds 1 and 2, or [`NONE`].
+        orig_out: libc::c_int,
+        orig_err: libc::c_int,
+        /// The pipe's ends. The read end is owned by the reader's `File`; the
+        /// number is kept for [`Installed::drain`]'s `FIONREAD`, which only runs
+        /// while the reader is alive (the `ACTIVE` slot serialises it against
+        /// `uninstall`).
+        read_end: libc::c_int,
+        write_end: libc::c_int,
+        reader: Option<JoinHandle<()>>,
+    }
+
+    /// The saved original stdout as a sink. Not owned: `uninstall` closes it after
+    /// the reader (its only writer) has ended.
+    struct Original {
+        fd: libc::c_int,
+    }
+
+    impl ConsoleSink for Original {
+        fn write(&mut self, chunk: &[u8]) {
+            // A launch with no stdout (a desktop entry, a closed fd): the file is the
+            // only copy — the Windows arm's SHARE1 case.
+            if self.fd == NONE {
+                return;
+            }
+            let mut off = 0usize;
+            while off < chunk.len() {
+                // SAFETY: `chunk[off..]` is a live buffer of the given length; the fd is
+                // this tee's own `dup` of the original stdout, open until `uninstall`
+                // joins the reader. Nothing is dereferenced beyond the slice.
+                let n = unsafe {
+                    libc::write(
+                        self.fd,
+                        chunk[off..].as_ptr().cast::<libc::c_void>(),
+                        chunk.len() - off,
+                    )
+                };
+                if n < 0 {
+                    if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                        continue;
+                    }
+                    // A closed terminal (`EPIPE` — Rust's runtime ignores `SIGPIPE`, so it
+                    // is an error here, not a signal) or a bad fd: the console copy is
+                    // dropped, the file keeps every byte.
+                    break;
+                }
+                if n == 0 {
+                    break;
+                }
+                off += n as usize;
+            }
+        }
+    }
+
+    /// `dup` an fd with close-on-exec set, or [`NONE`] when it is not open.
+    fn dup_cloexec(fd: libc::c_int) -> libc::c_int {
+        // SAFETY: plain descriptor calls on the process's own table; a closed fd
+        // answers `EBADF` (-1), which is the answer wanted.
+        unsafe {
+            let d = libc::dup(fd);
+            if d >= 0 {
+                libc::fcntl(d, libc::F_SETFD, libc::FD_CLOEXEC);
+            }
+            d
+        }
+    }
+
+    pub(super) fn install(mut file: File) -> Result<Installed, String> {
+        let mut ends: [libc::c_int; 2] = [NONE, NONE];
+        // SAFETY: a two-element out-array for the pipe's ends, as documented.
+        if unsafe { libc::pipe(ends.as_mut_ptr()) } != 0 {
+            return Err(format!(
+                "console log: pipe failed: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        let (read_end, write_end) = (ends[0], ends[1]);
+        // SAFETY: flag calls on the two fds just opened. Close-on-exec on both
+        // ends: a child inherits the dup'd fds 1 and 2 (its output is logged too),
+        // never the ends themselves.
+        unsafe {
+            libc::fcntl(read_end, libc::F_SETFD, libc::FD_CLOEXEC);
+            libc::fcntl(write_end, libc::F_SETFD, libc::FD_CLOEXEC);
+        }
+        let orig_out = dup_cloexec(libc::STDOUT_FILENO);
+        let orig_err = dup_cloexec(libc::STDERR_FILENO);
+        // SAFETY: the read end is owned by the thread's `File` from here on.
+        let mut pipe = unsafe { File::from_raw_fd(read_end) };
+        let mut sink = Original { fd: orig_out };
+        let reader = std::thread::Builder::new()
+            .name(super::READER_THREAD.into())
+            .spawn(move || {
+                let mut buf = vec![0u8; 64 * 1024];
+                loop {
+                    match pipe.read(&mut buf) {
+                        Ok(0) => break,
+                        // A signal landing on the reader (no handler restarts the
+                        // read): try again, as a libc `read` loop would.
+                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                        Err(_) => break,
+                        Ok(n) => {
+                            // Item CI1: a chunk out of the pipe is in the file before
+                            // `drain` can see the pipe empty and return.
+                            let _g = EMITTING.lock().unwrap_or_else(|e| e.into_inner());
+                            emit(&mut file, &mut sink, &buf[..n]);
+                        }
+                    }
+                }
+                let _ = file.flush();
+            })
+            .map_err(|e| format!("console log: reader thread: {e}"))?;
+        // SAFETY: the write end is a valid pipe fd; from here every write to
+        // fd 1 / fd 2 lands in the pipe (`dup2` replaces the entries atomically).
+        let set = unsafe {
+            libc::dup2(write_end, libc::STDOUT_FILENO) >= 0
+                && libc::dup2(write_end, libc::STDERR_FILENO) >= 0
+        };
+        if !set {
+            let e = std::io::Error::last_os_error();
+            // SAFETY: restoring what was dup'd above (a `NONE` original closes the
+            // entry instead); closing our own write end ends the reader, joined.
+            unsafe {
+                restore(libc::STDOUT_FILENO, orig_out);
+                restore(libc::STDERR_FILENO, orig_err);
+                libc::close(write_end);
+            }
+            let _ = reader.join();
+            // SAFETY: the saved dups are this tee's own; no one else holds them.
+            unsafe {
+                close_saved(orig_out);
+                close_saved(orig_err);
+            }
+            return Err(format!("console log: dup2 failed: {e}"));
+        }
+        Ok(Installed {
+            orig_out,
+            orig_err,
+            read_end,
+            write_end,
+            reader: Some(reader),
+        })
+    }
+
+    /// Put `orig` back over `fd`, or close `fd` when there was no original (so the
+    /// pipe's last writer goes away and the reader sees EOF).
+    ///
+    /// SAFETY (caller's): `orig` is a live dup of this tee's or [`NONE`]; `fd` is 1
+    /// or 2, which the tee owns while installed.
+    unsafe fn restore(fd: libc::c_int, orig: libc::c_int) {
+        if orig == NONE {
+            libc::close(fd);
+        } else {
+            libc::dup2(orig, fd);
+        }
+    }
+
+    /// Close a saved dup, if there is one.
+    ///
+    /// SAFETY (caller's): `fd` is this tee's own dup or [`NONE`], and nothing
+    /// writes to it any more.
+    unsafe fn close_saved(fd: libc::c_int) {
+        if fd != NONE {
+            libc::close(fd);
+        }
+    }
+
+    /// Held by the reader while a chunk it has read is being written (item CI1).
+    static EMITTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    impl Installed {
+        /// Item CI1's contract, as `win::Installed::drain`: returns once every byte
+        /// written to the console so far is in the file. The difference: Windows
+        /// has `FlushFileBuffers`, which blocks until the reader has read the pipe
+        /// out; a POSIX pipe has no such call, so this polls the unread count
+        /// (`FIONREAD` on the read end) until it is 0, bounded to about a second
+        /// (a reader that cannot drain 64 KiB in that time is not coming). Then the
+        /// same short grace for the reader to take its chunk lock, and the lock,
+        /// after which the last chunk is in the file. Nothing is closed.
+        pub(super) fn drain(&self) {
+            for _ in 0..200 {
+                let mut unread: libc::c_int = 0;
+                // SAFETY: `FIONREAD` fills one `c_int` out-parameter with the pipe's
+                // unread byte count; the read end is alive while this runs (see
+                // `read_end`). A failure (-1) ends the wait — the lock below still
+                // covers a chunk already read.
+                let r = unsafe {
+                    libc::ioctl(
+                        self.read_end,
+                        libc::FIONREAD,
+                        &mut unread as *mut libc::c_int,
+                    )
+                };
+                if r != 0 || unread == 0 {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            drop(EMITTING.lock().unwrap_or_else(|e| e.into_inner()));
+        }
+
+        pub(super) fn uninstall(mut self) {
+            // SAFETY: the originals were dup'd at install and are still open;
+            // putting them back over 1 and 2 drops those pipe entries, and closing
+            // the write end leaves the pipe with no writer — EOF ends the reader,
+            // which is then joined. The saved dups close AFTER the join: the reader
+            // writes the tail of the console copy to `orig_out` until it ends.
+            unsafe {
+                restore(libc::STDOUT_FILENO, self.orig_out);
+                restore(libc::STDERR_FILENO, self.orig_err);
+                libc::close(self.write_end);
+            }
+            if let Some(r) = self.reader.take() {
+                let _ = r.join();
+            }
+            // SAFETY: the reader — the only writer to `orig_out` — has ended; the
+            // dups are this tee's own.
+            unsafe {
+                close_saved(self.orig_out);
+                close_saved(self.orig_err);
             }
         }
     }

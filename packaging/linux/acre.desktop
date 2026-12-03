@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=acre
+Comment=Asheron's Call: Rust Edition
+Exec=acre
+Icon=acre
+Terminal=false
+Categories=Game;
+StartupWMClass=acre

@@ -1,5 +1,6 @@
 # Item PUB4: does the workspace compile on Linux? INFORMATIONAL -- the job may fail without
-# failing the run, and it has no part in a release (`release.yml` builds on Windows alone).
+# failing the run, and it has no part in a release (`release.yml`'s own Linux job builds the
+# tarball, item LNXREL1; this is the early warning on every push).
 #
 # System packages, from the Linux dependency tree (`cargo tree --target x86_64-unknown-linux-gnu`):
 #   pkg-config, libasound2-dev   alsa-sys (cpal's ALSA backend) probes `alsa` through pkg-config

@@ -32,7 +32,7 @@ use std::path::Path;
 use std::time::Instant;
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, EventLoop};
+use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, NamedKey, PhysicalKey};
 use winit::window::WindowId;
 
@@ -5663,6 +5663,7 @@ impl Client {
             // DIDs do not move, so the cache crosses the swap rather than
             // every icon being handed to winit again.
             cursor_cache,
+            pending_client: g.pending_client,
         });
         // §3.2.1's other half: `gmGamePlayUI`'s DESTRUCTOR re-forces 800x600,
         // and the destructor IS §3.2 step 2 -- so the display shrinks BEFORE
@@ -5965,10 +5966,47 @@ impl Frontend {
                 let device = self.gfx.as_ref().map(|g| g.back.client());
                 if size.width != 0 && size.height != 0 && device != Some((size.width, size.height))
                 {
-                    println!(
-                        "window: the OS resized the window to {}x{} — the device stays at {:?} (§3.2.2)",
-                        size.width, size.height, device
-                    );
+                    // Item LNXWIN1 (off Windows only; `false` on Windows): the logout resize
+                    // to 800×600 and the full-screen boot window are not always applied at
+                    // the request (LNXWIN2: X11 finishes it here; a Wayland stateful
+                    // configure answers the old size), so the swap chain is re-made at the
+                    // client size the window got. The device stays W x H.
+                    let followed = self.gfx.as_mut().is_some_and(|g| {
+                        crate::play::resolution::swap_chain_follows_window(
+                            &g.device,
+                            &g.surface,
+                            &g.config,
+                            &mut g.back,
+                            (size.width, size.height),
+                        )
+                    });
+                    if !followed {
+                        println!(
+                            "window: the OS resized the window to {}x{} — the device stays at {:?} (§3.2.2)",
+                            size.width, size.height, device
+                        );
+                    }
+                }
+                // Item LNXWIN2 (off Windows only; nothing pending on Windows): the size the
+                // presentation change asked for is requested again when the compositor's
+                // configure landed another; a synchronous answer re-makes the swap chain at
+                // it, as a `Resized` would.
+                if size.width != 0 && size.height != 0 {
+                    if let Some(g) = self.gfx.as_mut() {
+                        if let Some(c) = crate::play::resolution::follow_pending(
+                            &g.window,
+                            &mut g.pending_client,
+                            (size.width, size.height),
+                        ) {
+                            crate::play::resolution::swap_chain_follows_window(
+                                &g.device,
+                                &g.surface,
+                                &g.config,
+                                &mut g.back,
+                                c,
+                            );
+                        }
+                    }
                 }
             }
             WindowEvent::ModifiersChanged(m) => {
@@ -5995,7 +6033,14 @@ impl Frontend {
             WindowEvent::CursorMoved { position, .. } => {
                 // Item FX6 (LO4): `GetInput`'s mouse move stamps it too (§3.22.5.1).
                 self.clock.stamp_input();
-                let n = self.mouse_moved(position.x as i32, position.y as i32);
+                // Item LNXFS1: device coordinates — the identity on Windows and whenever no
+                // scale is active; under the scaled full-screen flip the client's scale.
+                let (x, y) = crate::play::resolution::client_to_device(
+                    self.gfx.as_ref().map(|g| &g.back),
+                    position.x,
+                    position.y,
+                );
+                let n = self.mouse_moved(x as i32, y as i32);
                 self.handle_notices(n);
             }
             WindowEvent::MouseInput { button, state, .. } => {
@@ -6106,8 +6151,9 @@ pub fn run_frontend(
         boot_error: None,
     };
     // The window needs the loop's `ActiveEventLoop`, so `Client::InitUI`'s window and
-    // everything §3.2.1 puts after it run in `resumed` ([`Boot::init_ui`]).
-    let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
+    // everything §3.2.1 puts after it run in `resumed` ([`Boot::init_ui`]). Item LNXBACK1:
+    // the loop under `acre.ini`'s `DisplayBackend` (`play::eventloop`).
+    let event_loop = crate::play::eventloop::create()?;
     let ran = event_loop.run_app(&mut client).map_err(|e| e.to_string());
     // Item FS1: the device's release gives the desktop its display mode back, whichever
     // way the loop ended (a no-op when no full-screen mode was set).

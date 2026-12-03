@@ -3708,10 +3708,11 @@ impl App {
             viewer_cell: self.viewer_cell.unwrap_or(self.cam.cell),
             base,
             fov_y: lens.fov_y,
-            // The projection's aspect is the UNCLAMPED game viewport's, which
-            // is what `App::view_projection` (and therefore the world pick)
-            // has always used — the clamp only exists to keep the device rect
-            // inside a surface a resize may be shrinking under us.
+            // The projection's aspect is the game viewport's — already clipped to the
+            // back buffer by `UiEnv::game_viewport` (`panels.md` §5.3.9.1 item 3, item
+            // SBOXVP1), the same rect `App::view_projection` (and therefore the world pick)
+            // uses. `clamp_viewport` above only keeps the device rect inside a TARGET
+            // smaller than the presentation (a surface a resize is shrinking under us).
             aspect,
             znear: lens.znear,
             zfar: lens.zfar,

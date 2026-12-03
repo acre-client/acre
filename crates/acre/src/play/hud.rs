@@ -577,6 +577,38 @@ pub struct UiEnv {
     pub keymap: MasterInputMap,
 }
 
+/// **`RenderDevice::SetViewport`'s clip to the render target** (`ui/panels.md` §5.3.9.1
+/// item 3, `render/pipeline.md` §3.4 `[A6]`, A·R537; item SBOXVP1). Every world viewport —
+/// `RecalculateClampedPosition`'s rectangle and the SBOX's own box — passes through this
+/// before the aspect is computed and the device viewport set. `rtw × rth` is the render
+/// target: the back buffer while it is bound (§5.3.9.1 item 5), i.e. the presentation W×H.
+/// The arithmetic is unsigned, in this order:
+/// - `x ≥ RTW` → `x = RTW − 1`; `y` likewise;
+/// - `x + w > RTW` → `w = RTW − x` (the already-clipped `x`); `h` likewise.
+///
+/// Only the world's viewport comes here; the SBOX ELEMENT is never resized by it.
+pub fn set_viewport_clip(r: Rect, rtw: u32, rth: u32) -> Rect {
+    let (mut x, mut y, mut w, mut h) = (r.x as u32, r.y as u32, r.w as u32, r.h as u32);
+    if x >= rtw {
+        x = rtw.wrapping_sub(1);
+    }
+    if y >= rth {
+        y = rth.wrapping_sub(1);
+    }
+    if x.wrapping_add(w) > rtw {
+        w = rtw.wrapping_sub(x);
+    }
+    if y.wrapping_add(h) > rth {
+        h = rth.wrapping_sub(y);
+    }
+    Rect {
+        x: x as i32,
+        y: y as i32,
+        w: w as i32,
+        h: h as i32,
+    }
+}
+
 impl UiEnv {
     /// `gmClient::InitKeymap`'s file step (`types/enums.md` §11.6.2): re-run the
     /// load with the keymap FILE first, then the two records — the merge that only
@@ -1664,23 +1696,33 @@ impl UiEnv {
     ///
     /// Without an SBOX the clamp result stands (the pre-VP1 arm; classic_gameplay
     /// declares no clamper, so it is the full display).
+    ///
+    /// **Item SBOXVP1** (`ui/panels.md` §5.3.9.1, `render/pipeline.md` §3.4, A·R537): either
+    /// arm's rectangle is what retail hands `RenderDevice::SetViewport`, which clips it to the
+    /// render target — the back buffer, `display` here — BEFORE the aspect, the D3D viewport,
+    /// the projection and the pick read it ([`set_viewport_clip`]). The SBOX ELEMENT keeps
+    /// its restored size (§5.3.9.1 item 1: the restore clamps the position, never the size),
+    /// so a stored 2560×1440 box on a 1920×1080 presentation is a 2560×1440 element at (0, 0)
+    /// and a 1920×1080 world viewport.
     pub fn game_viewport(&self) -> Rect {
         // DERIVED: §5.3.9 UNKNOWN (a) — the SBOX's default rectangle before any placement
         // exists is not re-read as a size; this client takes the DAT's own anchoring
         // (edges 1/1/1/1 on the gameplay root → the full display), which is what its
         // authored box resolves to here.
-        if let Some(i) = self.gameplay.get_element(SMARTBOX_3D) {
-            return self.gameplay.abs_rect(i);
-        }
-        match self.clamp_prop {
-            Some(p) => self.gameplay.game_viewport(p),
-            None => Rect {
-                x: 0,
-                y: 0,
-                w: self.display.0 as i32,
-                h: self.display.1 as i32,
-            },
-        }
+        let r = if let Some(i) = self.gameplay.get_element(SMARTBOX_3D) {
+            self.gameplay.abs_rect(i)
+        } else {
+            match self.clamp_prop {
+                Some(p) => self.gameplay.game_viewport(p),
+                None => Rect {
+                    x: 0,
+                    y: 0,
+                    w: self.display.0 as i32,
+                    h: self.display.1 as i32,
+                },
+            }
+        };
+        set_viewport_clip(r, self.display.0, self.display.1)
     }
 
     /// `IconData::RenderIcons`' inputs for one known object → (icon, layers)
