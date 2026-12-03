@@ -8,9 +8,10 @@ acre reads the game data from your own Asheron's Call install. It ships no game 
 
 ## Download
 
-Get `acre.exe` from the [Releases](../../releases) page. Every release is built by GitHub Actions
-from the source in this repository at that release's tag (see `.github/workflows/release.yml`),
-and `SHA256SUMS.txt` beside it lets you check the download.
+Get `acre.exe` (Windows) or `acre-<version>-linux-x86_64.tar.gz` (Linux) from the
+[Releases](../../releases) page. Every release is built by GitHub Actions from the source in this
+repository at that release's tag (see `.github/workflows/release.yml`), and the `SHA256SUMS.txt` /
+`SHA256SUMS-linux.txt` files beside them let you check the download.
 
 **Windows SmartScreen and antivirus.** `acre.exe` is not code-signed, so Windows SmartScreen will
 likely warn about it ("Windows protected your PC": choose *More info*, then *Run anyway*), and some
@@ -20,8 +21,8 @@ the result is the same client.
 
 ## Running
 
-Copy `acre.exe` into your Asheron's Call folder (the one that holds the `client_*.dat` files) and
-start it with the retail client's launch switches:
+Copy `acre.exe` (on Linux: the `acre` binary from the tarball) into your Asheron's Call folder (the
+one that holds the `client_*.dat` files) and start it with the retail client's launch switches:
 
 ```
 acre.exe -h <host> -p <port> -a <account> -v <password>
@@ -41,6 +42,20 @@ To keep `acre.exe` somewhere else, tell it where the game is with `--install "<f
 `AC_INSTALL` environment variable to that folder. acre looks in this order: `--install`, then its own
 folder, then `AC_INSTALL`, and its log names the folder it chose.
 
+### Linux
+
+The tarball holds the binary, a desktop entry and its installer. After copying `acre` next to the
+DATs, run the installer once from the extracted folder so the menu and the taskbar show acre's icon:
+
+```
+sh install-desktop.sh "/path/to/Asheron's Call/acre"
+```
+
+acre runs natively on Wayland and on X11; it needs a Vulkan-capable driver and ALSA or PipeWire for
+sound. `acre.ini` (written beside the binary on the first run) has a `DisplayBackend` line:
+`Auto` takes the session's own window system, `X11` or `Wayland` forces one. The console log is
+written only when the client is started with `--log`, into an `acre-debug` folder beside the binary.
+
 ## Building from source
 
 1. Install Rust with [rustup](https://rustup.rs). The exact compiler version is pinned in
@@ -51,15 +66,17 @@ folder, then `AC_INSTALL`, and its log names the folder it chose.
    cargo build --release -p acre --bin acre
    ```
 
-   The client is `target\release\acre.exe`.
+   The client is `target\release\acre.exe` (on Linux `target/release/acre`; the build needs
+   `pkg-config` and the ALSA development package first, `libasound2-dev` on Debian and Ubuntu,
+   `alsa-lib-devel` on Fedora).
 
 To build the same stripped release copy the GitHub workflow builds, run `sh tools/build-release.sh`
 (from PowerShell: `.\tools\build-release.ps1`; it needs Git for Windows' `sh.exe`). It writes
 `acre.exe` and `VERSION.txt` into a `dist` folder next to this one, or into `$ACRE_DIST_DIR`
 when that is set.
 
-acre is developed on Windows. It also compiles on Linux (checked on every push), but it has not been
-played there yet.
+acre is developed and played on Windows and on Linux (KDE Plasma, Wayland and X11); the Linux
+workspace is compile-checked on every push and the release workflow builds both.
 
 ## Contributing
 
