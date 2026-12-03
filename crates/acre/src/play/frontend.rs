@@ -1718,8 +1718,8 @@ impl Frontend {
                     // `UIFlow::Update` → the selection screen's `Update` — on this arrival only,
                     // never per frame (§3.2 CORRECTED, A·R515; item POP8).
                     self.update_char_management();
-                    // Item ENT1: a launcher's pick, pressed on the first list.
-                    self.auto_enter_once(cs);
+                    // Item ENT1: a launcher's pick, pressed on the screen's first list.
+                    self.auto_enter_once();
                     // §6.5's LAST step of creation: with
                     // `m_bAwaitingCharSetForLogin` set, this arrival is what
                     // finds the new character — **by NAME**, because the gid is
@@ -1938,6 +1938,9 @@ impl Frontend {
                         self.char_management_set_error_msg(m);
                     }
                     self.update_char_management();
+                    // Item ENT1: the set usually arrives on DATAPATCH, before this screen
+                    // exists -- the pick waits for the screen's first list, which is this one.
+                    self.auto_enter_once();
                 }
                 Err(e) => self.fatal = Some(e),
             }
@@ -2893,14 +2896,21 @@ impl Frontend {
     /// Item ENT1 — `--enter NAME`: on the FIRST list the selection screen builds, select the
     /// named row and press ENTER — through the screen's own `EnterGame`, so the entering-world
     /// dialog, the `0xF657` and every later edge (back to the list on a log-off, a second pick,
-    /// the quit) are the screen's. Consumed on its first try: a name the list does not carry
-    /// is said once and the screen is left to the player. The match is `pick_character`'s
-    /// (exact, else `+` and case ignored).
-    fn auto_enter_once(&mut self, cs: &CharacterSet) {
+    /// the quit) are the screen's. The name is held until BOTH the screen and a set exist (the
+    /// set arrives on DATAPATCH, the screen is built two modes later), then consumed on its
+    /// first try: a name the list does not carry is said once and the screen is left to the
+    /// player. The match is `pick_character`'s (exact, else `+` and case ignored).
+    fn auto_enter_once(&mut self) {
+        if self.auto_enter.is_none() || self.screen.is_none() {
+            return;
+        }
+        let Some(cs) = self.flow.persistant().char_set().cloned() else {
+            return;
+        };
         let Some(want) = self.auto_enter.take() else {
             return;
         };
-        match crate::play::net::pick_character(cs, Some(&want)) {
+        match crate::play::net::pick_character(&cs, Some(&want)) {
             Ok((gid, name)) => {
                 let on_list = self
                     .screen
