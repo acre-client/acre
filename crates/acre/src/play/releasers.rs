@@ -65,6 +65,8 @@ impl App {
     ///   both squelch buttons `0xD` when the entry is empty, else `1`;
     /// - `gmFriendsUI` (under the cap): Add `0xD` when the name entry is empty, else `1`.
     pub fn text_edited(&mut self, e: usize) {
+        // Item EXT1 seam 4: the host hears every edit (its own elements included).
+        self.ext.text_edited(e);
         // Item FT4: the split box's text is a value the item cells' badge reads — its edit
         // is the cells' notice (`ui/widgets.md` §4.2.1).
         if self.ui.gameplay.elements[e].desc.element_id == ac_ui::panels::toolbar::STACK_ENTRY {

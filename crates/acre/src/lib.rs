@@ -56,6 +56,7 @@ pub mod display;
 pub mod doorbump;
 pub mod doors;
 pub mod dynlight;
+pub mod ext;
 pub mod flow;
 pub mod frametime;
 pub mod inq;
@@ -1151,6 +1152,9 @@ impl TsRecv {
 pub struct Step {
     pub send: Vec<Outbound>,
     pub events: Vec<Event>,
+    /// Item EXT1 — every blob a handler ran for in this step, with its queue (9 for the
+    /// login lane, 10 for the object lane), in delivery order; `crate::ext` seam 1.
+    pub delivered: Vec<(u16, Vec<u8>)>,
 }
 
 impl Step {
@@ -6309,7 +6313,13 @@ impl Session {
             .is_some_and(|c| c.state == ConnectionState::Connected)
     }
 
+    /// Item EXT1 seam 1: the handler, then the record that it ran (`Step::delivered`).
     fn handle_login_blob(&mut self, blob: &[u8], step: &mut Step) {
+        self.handle_login_blob_inner(blob, step);
+        step.delivered.push((9, blob.to_vec()));
+    }
+
+    fn handle_login_blob_inner(&mut self, blob: &[u8], step: &mut Step) {
         // §3.8's item answers come first: nine wear the `0xF7B0` wrapper like the
         // appraisal response below, and **two are bare**, so the recognition has to
         // happen before anything keys on the leading `u32` being an opcode.
@@ -7878,10 +7888,16 @@ impl Session {
         }
     }
 
+    /// Item EXT1 seam 1: the handler, then the record that it ran (`Step::delivered`).
+    fn handle_object_blob(&mut self, blob: &[u8], step: &mut Step) {
+        self.handle_object_blob_inner(blob, step);
+        step.delivered.push((10, blob.to_vec()));
+    }
+
     /// The q10 object dispatch (WE·R3, inbound §3.7): the PlayerCreate gate, the
     /// player's own ObjectCreate carrying the placing position, and — since C6.2 —
     /// the **inventory tree**, which every one of these messages feeds.
-    fn handle_object_blob(&mut self, blob: &[u8], step: &mut Step) {
+    fn handle_object_blob_inner(&mut self, blob: &[u8], step: &mut Step) {
         // Item FX6 (LF5) — `ui/frontend.md` §3.6.5.3 item 6: before his create the player's
         // `0xF748` / `0xF74C` find no object and `QueueBlobForObject` parks them on his gid —
         // the object's `netblob_list`, which `ProcessObjectNetBlobs` replays AFTER the

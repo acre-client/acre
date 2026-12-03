@@ -663,7 +663,14 @@ fn run() -> Result<(), String> {
         return run_probe_packorder(args, server, tables);
     }
     if let Some(net) = boot_net {
-        return run_frontend(args, server, net, tables, spell_table);
+        return run_frontend(
+            args,
+            server,
+            net,
+            tables,
+            spell_table,
+            acre::ext::no_extensions(),
+        );
     }
 
     // Every unattended leg gets a deadline. `--probe-ui` arms its own, per ROW,
@@ -708,6 +715,7 @@ fn run() -> Result<(), String> {
         None,
         unattended_flow(),
         unattended_device(&prefs),
+        acre::ext::no_extensions(),
     )?;
     // **`--world-shot`**: no window, one picture of the live world through the
     // production draw path, then leave. Portal space is run out first for the

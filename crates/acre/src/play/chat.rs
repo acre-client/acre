@@ -1397,7 +1397,11 @@ impl App {
 
     /// `ClientCommunicationSystem::OnChatCommand(text, window)`.
     pub fn on_chat_command(&mut self, text: &str, window: u32) {
-        // Step 1 (a Decal plugin is offered the line) — no plugin system exists.
+        // Step 1 (a Decal plugin is offered the line) — item EXT1 seam 5: the host sees the
+        // line first and may consume it (`crate::ext::Extensions::chat_line`).
+        if self.ext.chat_line(text, window) {
+            return;
+        }
         // Step 2.
         self.chat.command_source = window;
         self.chat.last_command_line = text.trim().to_string();

@@ -48,6 +48,7 @@ pub mod doll;
 pub mod effects;
 pub mod emotekeys;
 pub mod eventloop;
+pub mod extseam;
 pub mod fellowship;
 pub mod friends;
 pub mod frontend;

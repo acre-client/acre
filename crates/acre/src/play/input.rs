@@ -2432,6 +2432,8 @@ impl App {
             || self.barber_button_press(element)
             || self.book_button_press(element)
             || self.combat_height_click(element)
+            // Item EXT1 seam 4: a click no client handler claimed goes to the host.
+            || self.ext.click(element, action, over, dbl)
         {
             return;
         }
@@ -4191,6 +4193,10 @@ impl App {
         // binding is an edge, so the OS's auto-repeat is not an event.
         if fire {
             if let Some(d) = dik {
+                // Item EXT1 seam 5: a registered hotkey takes the edge before the keymap.
+                if self.ext.hotkey(d, down) {
+                    return;
+                }
                 let layers = self.in_world_layers();
                 self.keymap_key(d, down, &layers);
             }

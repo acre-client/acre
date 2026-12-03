@@ -994,6 +994,8 @@ pub const DISCONNECT_TIME: f64 = 40.0;
 
 pub struct App {
     pub args: Args,
+    /// Item EXT1 (ADR 0005 D9): the attached extensions; `NoExtensions` in the `acre` binary.
+    pub ext: Box<dyn crate::ext::Extensions>,
     pub socket: UdpSocket,
     pub session: Session,
     /// **Item LF4 — the player's body, the world half** (`ui/frontend.md` §3.6.5.3 item 5): the
@@ -3684,6 +3686,8 @@ impl App {
             self.run_probe_d3();
         }
         self.stages.mark("probes");
+        // Item EXT1 (ADR 0005 D9) seams 2 + 3: the host's view of this frame, then its actions.
+        self.ext_tick();
         // **Item HH13b — the `dyn` stage named body by body.** The
         // 2026-09-22 loop log billed 5–20 ms of every crossing frame to one
         // `dyn` stage; none of the 35 crossings ran the 250 ms dynamics tick
@@ -4176,6 +4180,10 @@ impl ApplicationHandler for App {
         // Item UIFRAME1: an input event is not a notice (`framework.md` §3.18.5) — it bumps no
         // notice counter; each writer runs on its own notice.
         let entered = Instant::now();
+        // Item EXT1 seam 5: an input event is offered to the host first; swallowed = not ours.
+        if self.ext_input(&event) {
+            return;
+        }
         match event {
             WindowEvent::CloseRequested => {
                 // `Device::Done()` (§3.5 / §3.2.1): the shutdown latch. Set
@@ -4501,7 +4509,10 @@ pub fn build_app(
     ui: Option<UiEnv>,
     flow: UiFlow,
     device: Device,
+    ext: Box<dyn crate::ext::Extensions>,
 ) -> Result<App, String> {
+    // Item EXT1: every entry path builds here — the log names what is attached (`none` = vanilla).
+    println!("extensions: {}", ext.name());
     // Item OP3: the command line's render overrides written into the store once, here.
     // The store is `Render::m_RenderPrefs` — the value a Config edit writes and
     // `Render::UpdateFromPreferences` diffs (`render/pipeline.md` §3.10.5.1); an override
@@ -4577,6 +4588,7 @@ pub fn build_app(
         .is_some_and(|c| c.use_turbine_chat != 0);
     let mut app = App {
         args,
+        ext,
         socket,
         session,
         driver: None,
@@ -5077,6 +5089,8 @@ pub fn build_app(
     app.tooltips.global_table = Some(app.ui.global_table.clone());
     // Item FT1: the panels' `PostInit` / constructors' `RegisterForGlobalMessage(3)`.
     app.register_global_listeners_for_life();
+    // Item EXT1 seam 4: the gameplay tree exists — the host may build under it.
+    app.ext_ui_built();
     Ok(app)
 }
 
@@ -5149,6 +5163,7 @@ pub fn build_offline_app(
         None,
         unattended_flow(),
         unattended_device(&prefs),
+        crate::ext::no_extensions(),
     )?;
     // Item LF4: this seat's session consumed its login `0x0013` before the App existed, so
     // the notice is delivered here — the seat only; a live entry hears it on arrival.

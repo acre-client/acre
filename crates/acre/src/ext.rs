@@ -1,0 +1,170 @@
+//! Item EXT1 — the extension seams (`docs/adr/0005-deliberate-divergences.md` D9).
+//!
+//! A SEPARATE binary (the plugin host) attaches to the running client through the
+//! [`Extensions`] trait: one method per seam, every method a no-op by default. The `acre`
+//! binary passes [`NoExtensions`], and with it the client's behaviour is what it was before
+//! this item: no seam changes what the client does with a message, draws, or sends unless
+//! an extension returns something. Retail has no such surface (its plugin API reached one
+//! sender, `messages-outbound.md` §3.22; Decal injected the rest); this is a declared
+//! platform seam, not a retail mechanism — `[DERIVED — platform]` rows in `04-DERIVED.md`.
+//!
+//! The five seams, in the order the frame meets them:
+//!
+//! 1. **events** — [`Extensions::delivered`] once per blob the session's handler ran
+//!    (after the handler, never instead of it) and [`Extensions::events`] with the
+//!    client's own typed [`Event`]s of that step.
+//! 2. **tick** — [`Extensions::tick`] once per frame after the world update and the object
+//!    drain, before anything is drawn, with a read-only view of the whole [`App`].
+//! 3. **actions** — the [`Action`]s the tick hands back are performed on the client's OWN
+//!    player paths at one fixed point of the same frame; a path that refuses reports
+//!    through [`Extensions::refused`].
+//! 4. **ui** — [`Extensions::ui_built`] once the gameplay tree exists, [`Extensions::click`]
+//!    / [`Extensions::text_edited`] for elements the client's own handlers did not claim,
+//!    [`Extensions::status_lines`] for rows on the status overlay.
+//! 5. **input** — [`Extensions::input`] sees every window input event first and may swallow
+//!    it; [`Extensions::hotkey`] sees a key edge before the in-world keymap; and
+//!    [`Extensions::chat_line`] is retail's own step 1 of `OnChatCommand` ("a plugin is
+//!    offered the line", `ui/chat.md`).
+//!
+//! Navigation and storage are the host's; a headless mode is a later item.
+
+use crate::play::app::App;
+use crate::play::hud::UiEnv;
+use crate::Event;
+
+/// Which session lane delivered a blob: the login / UI queues (4 and 9), or the object
+/// queue (10). The lane is known at the handler, the exact queue is not always.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lane {
+    /// `handle_login_blob`: the UI queue (9) and the logon queue's Turbine chat (4).
+    Login,
+    /// `handle_object_blob`: the object queue (10), replays included.
+    Object,
+}
+
+/// A blob the session's own handler ran for, in delivery order.
+#[derive(Debug, Clone, Copy)]
+pub struct Delivered<'a> {
+    pub lane: Lane,
+    pub blob: &'a [u8],
+}
+
+impl Delivered<'_> {
+    /// The generic typed form, decoded on request. Most families decode elsewhere in the
+    /// session (answers, combat, magic, chat, vendor, trade, …) and come back here as
+    /// `InboundMessage::Other`; the bytes are the authoritative record.
+    pub fn message(&self) -> Option<ac_proto::inbound::InboundMessage> {
+        ac_proto::inbound::InboundMessage::decode(self.blob).ok()
+    }
+}
+
+/// What the tick knows about the frame.
+#[derive(Debug, Clone, Copy)]
+pub struct Frame {
+    /// `Timer::cur_time` as the frame latched it (`App::now`).
+    pub now: f64,
+    /// The last frame's length, when the clock has one.
+    pub frame_ms: Option<f32>,
+    /// The world is up (the player's body exists); false pre-create and in portal space.
+    pub body: bool,
+}
+
+/// An action the host asks for. Each maps to the function the player's own key or click
+/// calls, and inherits every check that function makes (busy gates, selection, distance,
+/// an open vendor); nothing here reaches a sender directly.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Action {
+    /// `App::set_selected` — the one selection the whole client reads.
+    Select(Option<u32>),
+    /// `App::selection_action` by its keymap name (`SelectionClosestMonster`, …).
+    SelectionAction(String),
+    /// `App::set_combat_mode_ui` — refused by the function for a stance the weapon cannot use.
+    CombatMode(ac_combat::enums::CombatMode),
+    /// `App::combat_action` by keymap action id, the press / release edge.
+    CombatAction { action: u32, start: bool },
+    /// `App::game_action` — any keymap action id the in-world layers know.
+    GameAction(u32),
+    /// `App::spellbar_cast` — the selected row of the open spell bank, at the selection.
+    SpellbarCast,
+    /// `App::use_object`.
+    Use(u32),
+    /// `App::use_object_with(source, Some(target))`.
+    UseOn { source: u32, target: u32 },
+    /// `App::pick_up_selected`.
+    PickUpSelected,
+    /// `App::selection_place_in_3d(false)`.
+    DropSelected,
+    /// `App::selection_place_in_3d(true)`.
+    GiveSelected,
+    /// `App::move_selected_to_main_pack`.
+    MoveSelectedToMainPack,
+    /// `App::examine_object` (0 enters target mode, as the key does).
+    Examine(u32),
+    /// `App::vendor_buy_single`.
+    VendorBuy(u32),
+    /// `App::vendor_buy_all`.
+    VendorBuyAll,
+    /// `App::vendor_add_to_sell`.
+    VendorAddToSell(u32),
+    /// `App::vendor_sell_item`.
+    VendorSell(u32),
+    /// `App::vendor_sell_all`.
+    VendorSellAll,
+    /// `App::ground_panel_hide` — closes the open container's panel.
+    GroundPanelHide,
+    /// `App::on_chat_command` — the chat box's own path: a slash command or a said line.
+    Chat { text: String, window: u32 },
+    /// `App::set_window_visible` by element index.
+    WindowVisible { window: usize, visible: bool },
+}
+
+/// The host's side of the seams. Every method has a no-op default; [`NoExtensions`] is the
+/// vanilla binary's implementation.
+pub trait Extensions {
+    /// A name for the log's `extensions:` line.
+    fn name(&self) -> &str {
+        "none"
+    }
+    /// Seam 1: the session's handler ran for this blob.
+    fn delivered(&mut self, _d: &Delivered) {}
+    /// Seam 1: the client's own typed events of one step, after their hearers ran.
+    fn events(&mut self, _events: &[Event]) {}
+    /// Seam 2 + 3: the frame's read-only view; push [`Action`]s to have them performed now.
+    fn tick(&mut self, _app: &App, _frame: &Frame, _actions: &mut Vec<Action>) {}
+    /// Seam 3: a path refused an action (its own line already printed where it does).
+    fn refused(&mut self, _action: &Action, _why: &str) {}
+    /// Seam 4: the gameplay tree exists; build panels under `ui.gameplay_root`.
+    fn ui_built(&mut self, _ui: &mut UiEnv) {}
+    /// Seam 4: a left click no client handler claimed. `true` = handled.
+    fn click(&mut self, _element: usize, _action: u32, _over: bool, _dbl: bool) -> bool {
+        false
+    }
+    /// Seam 4: an editable text element changed.
+    fn text_edited(&mut self, _element: usize) {}
+    /// Seam 4: rows for the status overlay (drawn whether or not `--debug-line` is on).
+    fn status_lines(&mut self, _out: &mut Vec<String>) {}
+    /// Seam 5: every keyboard / mouse window event, before the client. `true` = swallowed.
+    fn input(&mut self, _event: &winit::event::WindowEvent) -> bool {
+        false
+    }
+    /// Seam 5: a key edge (DirectInput scan code) before the in-world keymap. `true` = taken.
+    fn hotkey(&mut self, _dik: u16, _down: bool) -> bool {
+        false
+    }
+    /// Seam 5: `OnChatCommand` step 1 — the line as typed, before the client's own
+    /// command table. `true` = consumed (the client does nothing further with it).
+    fn chat_line(&mut self, _text: &str, _window: u32) -> bool {
+        false
+    }
+}
+
+/// The vanilla binary's extensions: nothing attached.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NoExtensions;
+
+impl Extensions for NoExtensions {}
+
+/// The box the `acre` binary passes.
+pub fn no_extensions() -> Box<dyn Extensions> {
+    Box::new(NoExtensions)
+}

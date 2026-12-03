@@ -1530,12 +1530,12 @@ fn text_style_in(ctx: &DrawCtx, el: &crate::tree::UiElement, state: u32) -> Text
     };
     // §4.5: `UICore_Text_outline` set (any non-zero form) turns the outline
     // pass on; its colour is 0x22 when authored, else the ctor's black.
-    let outline_on = match tp.outline.and_then(&inq) {
+    let outline_on = match tp.outline.and_then(inq) {
         Some(PropValue::Bool(b)) => *b,
         Some(PropValue::Integer(v)) | Some(PropValue::Enum(v)) => *v != 0,
         _ => false,
     };
-    let outline = outline_on.then(|| match tp.outline_color.and_then(&inq) {
+    let outline = outline_on.then(|| match tp.outline_color.and_then(inq) {
         Some(PropValue::Color(c)) => *c,
         _ => OUTLINE_DEFAULT,
     });

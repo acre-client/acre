@@ -1,0 +1,124 @@
+//! Item EXT1 — the App's side of the extension seams (`crate::ext`): where each seam is
+//! met in the frame, and the one place an [`Action`] becomes a call on the player's path.
+
+use crate::ext::{Action, Delivered, Extensions, Frame, Lane, NoExtensions};
+use crate::play::app::App;
+
+impl App {
+    /// Take the box out for a call that also needs `&self` / `&mut self` elsewhere. A
+    /// zero-sized `NoExtensions` stands in; no allocation.
+    fn ext_take(&mut self) -> Box<dyn Extensions> {
+        std::mem::replace(&mut self.ext, Box::new(NoExtensions))
+    }
+
+    /// Seam 1, after `net_step`'s hearers: every delivered blob, then the step's events.
+    pub fn ext_after_step(&mut self, step: &crate::Step) {
+        after_step(&mut *self.ext, step);
+    }
+
+    /// Seam 2 + 3, once per frame after the world tick: the view, then the actions.
+    pub fn ext_tick(&mut self) {
+        let frame = Frame {
+            now: self.now(),
+            frame_ms: self.frame_ms,
+            body: self.driver.is_some(),
+        };
+        let mut ext = self.ext_take();
+        let mut actions = Vec::new();
+        ext.tick(&*self, &frame, &mut actions);
+        self.ext = ext;
+        for action in actions {
+            if let Err(why) = self.perform(&action) {
+                self.ext.refused(&action, why);
+            }
+        }
+    }
+
+    /// Seam 3: one action onto the player's own path. `Err` only where the path reports a
+    /// refusal by its return value; a path that prints its own refusal line returns `Ok`.
+    fn perform(&mut self, action: &Action) -> Result<(), &'static str> {
+        match action {
+            Action::Select(sel) => self.set_selected(*sel),
+            Action::SelectionAction(name) => {
+                if !self.selection_action(name) {
+                    return Err("no such selection action");
+                }
+            }
+            Action::CombatMode(mode) => self.set_combat_mode_ui(*mode),
+            Action::CombatAction { action, start } => {
+                if !self.combat_action(*action, *start) {
+                    return Err("not a combat action");
+                }
+            }
+            Action::GameAction(id) => {
+                if !self.game_action(*id) {
+                    return Err("no element registered for this action");
+                }
+            }
+            Action::SpellbarCast => self.spellbar_cast(),
+            Action::Use(object) => self.use_object(*object),
+            Action::UseOn { source, target } => self.use_object_with(*source, Some(*target)),
+            Action::PickUpSelected => self.pick_up_selected(),
+            Action::DropSelected => self.selection_place_in_3d(false),
+            Action::GiveSelected => self.selection_place_in_3d(true),
+            Action::MoveSelectedToMainPack => self.move_selected_to_main_pack(),
+            Action::Examine(object) => self.examine_object(*object),
+            Action::VendorBuy(object) => {
+                if !self.vendor_buy_single(*object) {
+                    return Err("the vendor did not take the buy");
+                }
+            }
+            Action::VendorBuyAll => self.vendor_buy_all(),
+            Action::VendorAddToSell(item) => self.vendor_add_to_sell(*item),
+            Action::VendorSell(object) => self.vendor_sell_item(*object),
+            Action::VendorSellAll => self.vendor_sell_all(),
+            Action::GroundPanelHide => self.ground_panel_hide(),
+            Action::Chat { text, window } => self.on_chat_command(text, *window),
+            Action::WindowVisible { window, visible } => self.set_window_visible(*window, *visible),
+        }
+        Ok(())
+    }
+
+    /// Seam 4, once, at the end of `build_app`.
+    pub fn ext_ui_built(&mut self) {
+        let mut ext = self.ext_take();
+        ext.ui_built(&mut self.ui);
+        self.ext = ext;
+    }
+
+    /// Seam 4: the status overlay's host rows (empty for the vanilla binary).
+    pub fn ext_status_lines(&mut self) -> Vec<String> {
+        let mut rows = Vec::new();
+        self.ext.status_lines(&mut rows);
+        rows
+    }
+
+    /// Seam 5: a window input event, before the client. Only input kinds are offered;
+    /// redraw, close, resize and focus events are the client's alone.
+    pub fn ext_input(&mut self, event: &winit::event::WindowEvent) -> bool {
+        use winit::event::WindowEvent as W;
+        match event {
+            W::KeyboardInput { .. }
+            | W::MouseInput { .. }
+            | W::MouseWheel { .. }
+            | W::CursorMoved { .. }
+            | W::ModifiersChanged(_) => self.ext.input(event),
+            _ => false,
+        }
+    }
+}
+
+/// Seam 1 for either screen: every delivered blob in order, then the step's events.
+pub fn after_step(ext: &mut dyn Extensions, step: &crate::Step) {
+    for (queue, blob) in &step.delivered {
+        let lane = if *queue == 10 {
+            Lane::Object
+        } else {
+            Lane::Login
+        };
+        ext.delivered(&Delivered { lane, blob });
+    }
+    if !step.events.is_empty() {
+        ext.events(&step.events);
+    }
+}

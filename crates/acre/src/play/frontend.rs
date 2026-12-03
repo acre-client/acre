@@ -1352,6 +1352,8 @@ pub struct Frontend {
     /// every frame, fed every TimeSync from the connect on, and handed to the
     /// world's `App` at entry — the clock does not restart with the world.
     pub clock: crate::clock::ProcessClock,
+    /// Item EXT1: carried from the boot to the world's `App`; seam 1 fires pre-world too.
+    pub ext: Box<dyn crate::ext::Extensions>,
     pub tables: ac_character::Tables,
     pub spell_table: ac_magic::SpellBook,
     pub ui: UiEnv,
@@ -1509,6 +1511,7 @@ pub struct Frontend {
 }
 
 impl Frontend {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         args: Args,
         socket: UdpSocket,
@@ -1517,6 +1520,7 @@ impl Frontend {
         spell_table: ac_magic::SpellBook,
         ui: UiEnv,
         device: Device,
+        ext: Box<dyn crate::ext::Extensions>,
     ) -> Frontend {
         let mut session = session;
         // Item FT5 — `physics/frame.md` §3.7: the front end drives retail's frame too (queue 9 /
@@ -1535,6 +1539,7 @@ impl Frontend {
         let display_shadow = crate::play::renderprefs::DisplayShadow::read(&args.preferences);
         Frontend {
             args,
+            ext,
             device,
             socket,
             session,
@@ -1803,6 +1808,8 @@ impl Frontend {
                 }
             }
         }
+        // Item EXT1 seam 1, pre-world: after the two notices, the host sees the step.
+        crate::play::extseam::after_step(&mut *self.ext, step);
     }
 
     /// One frame of the machine: §3.1's tick, then the screen that is up.
@@ -5383,6 +5390,8 @@ pub struct Boot {
     pub tables: ac_character::Tables,
     pub spell_table: ac_magic::SpellBook,
     pub device: Device,
+    /// Item EXT1: the extensions the `App` will own; the no-op box in the `acre` binary.
+    pub ext: Box<dyn crate::ext::Extensions>,
 }
 
 impl Boot {
@@ -5408,6 +5417,7 @@ impl Boot {
             tables,
             spell_table,
             device,
+            ext,
         } = self;
         // §3.2.1: `gmClient::Init` forced 800x600 before `Client::Init` ran,
         // so `Device::Init` hands the already-overridden presentation straight
@@ -5466,7 +5476,7 @@ impl Boot {
         session.set_vital_tables(tables.clone());
         let blob = auth::login_blob(&args.account, &args.password, &args.launch.gls_ticket)
             .map_err(|e| e.to_string())?;
-        let mut front = Frontend::new(args, socket, session, tables, spell_table, ui, device);
+        let mut front = Frontend::new(args, socket, session, tables, spell_table, ui, device, ext);
         // `gmUIFlow::gmUIFlow` (§3.17.2): the boot cursor, with the interface open.
         front.cursor_shown =
             App::boot_cursor(event_loop, &mut carry, &front.ui, &mut front.cursor_mgr);
@@ -5545,6 +5555,7 @@ impl Client {
             mut gfx,
             flow,
             mut device,
+            ext,
             ..
         } = f;
         // §3.2.1, and it is `gmGamePlayUI`'s CONSTRUCTOR that does this, not
@@ -5592,6 +5603,7 @@ impl Client {
             Some(ui),
             flow,
             device,
+            ext,
         ) {
             Ok(a) => a,
             Err(e) => {
@@ -5626,6 +5638,7 @@ impl Client {
         };
         let a = *a;
         let App {
+            ext,
             args,
             socket,
             session,
@@ -5715,7 +5728,7 @@ impl Client {
         // The process's `SoundManager` goes back to the pre-world screens (item CG1): one
         // `Client::InitUI` per process (`audio/sound.md` §3.1), not one per world.
         ui.sound = sound;
-        let mut front = Frontend::new(args, socket, session, tables, spell_table, ui, display);
+        let mut front = Frontend::new(args, socket, session, tables, spell_table, ui, display, ext);
         // `physics/frame.md` §3.4: the process clock is NOT the world's. The App's
         // counter base, `Timer` and sweep go back into the front end, which feeds
         // the same clock through character select and hands it to the next world
@@ -6108,6 +6121,7 @@ pub fn run_frontend(
     net: BootNet,
     tables: ac_character::Tables,
     spell_table: ac_magic::SpellBook,
+    ext: Box<dyn crate::ext::Extensions>,
 ) -> Result<(), String> {
     // **The leg this whole item comes from.** Armed before anything else so a
     // hang in the DAT open, the login, or the event loop is bounded the same way
@@ -6143,6 +6157,7 @@ pub fn run_frontend(
         tables,
         spell_table,
         device,
+        ext,
     };
     let mut client = Client {
         stage: Some(Stage::Boot(Box::new(boot))),

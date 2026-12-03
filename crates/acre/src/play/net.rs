@@ -905,13 +905,13 @@ impl App {
     /// its sends, then its events and the hearers on the same edge.
     pub fn net_step(&mut self, step: crate::Step) -> Result<(), String> {
         self.emit(&step)?;
-        for ev in step.events {
-            self.on_event(&ev)?;
-            self.vivid_hears(&ev);
-            self.inscription_hears(&ev);
-            self.well_hears(&ev);
-            self.combat_text_hears(&ev);
-            self.targeting_hears(&ev);
+        for ev in &step.events {
+            self.on_event(ev)?;
+            self.vivid_hears(ev);
+            self.inscription_hears(ev);
+            self.well_hears(ev);
+            self.combat_text_hears(ev);
+            self.targeting_hears(ev);
         }
         // Item PST1 — `remote-objects.md` §3.7: a `0xF74B` / re-create for HIS gid is
         // `set_state` on his body at its arrival, as a creature's word is on hers.
@@ -941,6 +941,8 @@ impl App {
         self.vendor_split_pile_arrived();
         // `panels.md` §6.6.7's answer + §6.6.3 item 6 (item VW3).
         self.vendor_answer_tick();
+        // Item EXT1 seam 1: after the client's own hearers, the host sees the step.
+        self.ext_after_step(&step);
         Ok(())
     }
 

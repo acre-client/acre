@@ -5378,6 +5378,8 @@ impl App {
         let mut debug_dirty = (Vec::new(), Vec::new());
         // Item FT4: the instrument is re-rastered on the render pass (it reads the plan); the
         // W8 pass carries its quads unchanged.
+        // Item EXT1 seam 4: the host's rows ride the same overlay, with or without `--debug-line`.
+        let host_rows = self.ext_status_lines();
         if self.args.debug_line && plan.is_none() {
         } else if self.args.debug_line_minimal {
             // Item DL1 (2026-10-05): `--debug-line=minimal` — the figures row alone: no
@@ -5391,7 +5393,7 @@ impl App {
         } else if self.args.debug_line {
             // Item LO1: a tunnel frame has no plan (the world is hidden) and plans none for
             // the instrument either — the camera row stays as the last drawn frame left it.
-            let lines = match plan {
+            let mut lines = match plan {
                 Some(p) => {
                     let lines = self.debug_lines_for(p);
                     self.debug_camera_row = lines[1].clone();
@@ -5400,9 +5402,17 @@ impl App {
                 None if self.portal.state().shows_tunnel() => self.debug_lines_hidden(),
                 None => self.debug_lines(),
             };
+            lines.extend(host_rows.iter().cloned());
             if let Some(atlas) = self.ui.font(crate::debugline::FONT) {
                 let origin = self.debug_line_origin();
                 let overlay = crate::debugline::Overlay::of(&lines);
+                let width = self.ui.display.0;
+                debug_dirty = self.debug_quads.update(&atlas, &overlay, origin, width);
+            }
+        } else if !host_rows.is_empty() {
+            if let Some(atlas) = self.ui.font(crate::debugline::FONT) {
+                let origin = self.debug_line_origin();
+                let overlay = crate::debugline::Overlay::of(&host_rows);
                 let width = self.ui.display.0;
                 debug_dirty = self.debug_quads.update(&atlas, &overlay, origin, width);
             }
