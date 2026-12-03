@@ -1498,6 +1498,8 @@ pub struct Frontend {
     pub quit: bool,
     /// Set once world entry is done: `run` swaps the [`App`] in.
     pub enter_world: Option<String>,
+    /// Item ENT1 — `--enter NAME`, until the selection screen's first list consumes it.
+    pub auto_enter: Option<String>,
     pub fatal: Option<String>,
     /// **Item UP2** — a fatal error that ends the run through [`run_frontend`]'s shutdown
     /// (the log-off, the user files), never a `process::exit` past it.
@@ -1537,6 +1539,7 @@ impl Frontend {
         let mut tooltips = ac_ui::tooltip::Tooltips::new();
         tooltips.global_table = Some(global_table);
         let display_shadow = crate::play::renderprefs::DisplayShadow::read(&args.preferences);
+        let auto_enter = args.enter.clone();
         Frontend {
             args,
             ext,
@@ -1594,6 +1597,7 @@ impl Frontend {
             buf: vec![0u8; ac_net_max()],
             quit: false,
             enter_world: None,
+            auto_enter,
             fatal: None,
             exit_error: None,
             ticks: 0,
@@ -1714,6 +1718,8 @@ impl Frontend {
                     // `UIFlow::Update` → the selection screen's `Update` — on this arrival only,
                     // never per frame (§3.2 CORRECTED, A·R515; item POP8).
                     self.update_char_management();
+                    // Item ENT1: a launcher's pick, pressed on the first list.
+                    self.auto_enter_once(cs);
                     // §6.5's LAST step of creation: with
                     // `m_bAwaitingCharSetForLogin` set, this arrival is what
                     // finds the new character — **by NAME**, because the gid is
@@ -2881,6 +2887,36 @@ impl Frontend {
                 "CharGenVerificationResponse code {code} -> notice {notice}: \
                  no sentence on this screen (§6.5's ladder handles 3, 5 and 6 only)"
             ),
+        }
+    }
+
+    /// Item ENT1 — `--enter NAME`: on the FIRST list the selection screen builds, select the
+    /// named row and press ENTER — through the screen's own `EnterGame`, so the entering-world
+    /// dialog, the `0xF657` and every later edge (back to the list on a log-off, a second pick,
+    /// the quit) are the screen's. Consumed on its first try: a name the list does not carry
+    /// is said once and the screen is left to the player. The match is `pick_character`'s
+    /// (exact, else `+` and case ignored).
+    fn auto_enter_once(&mut self, cs: &CharacterSet) {
+        let Some(want) = self.auto_enter.take() else {
+            return;
+        };
+        match crate::play::net::pick_character(cs, Some(&want)) {
+            Ok((gid, name)) => {
+                let on_list = self
+                    .screen
+                    .as_mut()
+                    .and_then(|s| s.list.select_gid(gid))
+                    .is_some();
+                if on_list {
+                    println!("--enter: {name:?} selected on the list; EnterGame");
+                    self.enter_game();
+                } else {
+                    println!(
+                        "--enter: {name:?} is in the set but not on the list -- left to the player"
+                    );
+                }
+            }
+            Err(e) => println!("--enter: {e} -- left to the player"),
         }
     }
 

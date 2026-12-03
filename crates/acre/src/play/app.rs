@@ -116,6 +116,11 @@ pub struct Args {
     /// `-v`, as typed; empty = no password (§2.3.7: the GLS ticket, else auth type 1).
     pub password: String,
     pub character: Option<String>,
+    /// Item ENT1 — `--enter NAME`: the INTERACTIVE client, whose selection screen presses ENTER
+    /// on this character the first time it builds its list (a launcher's pick). Unlike
+    /// `--character` it skips nothing: every later edge (back to the list, a second pick, the
+    /// quit) is the screen's own.
+    pub enter: Option<String>,
     /// The Asheron's Call install (item INSTDIR1, `acre::install`: `--install`, else the
     /// exe's own folder when it holds the DATs, else `$AC_INSTALL`).
     pub install: PathBuf,
@@ -4385,6 +4390,22 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        if self.to_char_select || self.to_disconnected {
+            // Item ENT1: the unattended entry has no selection screen to go back to, and
+            // `App::frame` has stopped drawing on this flag — so the leg ends here, with the
+            // log-off on the wire, instead of sitting on a frozen last picture (the launcher's
+            // `--character` log-off, 2026-12-03). The launcher's path is `--enter`.
+            self.log(if self.to_char_select {
+                "unattended entry: back to character selection has no screen here -- closing"
+            } else {
+                "unattended entry: disconnected -- closing"
+            });
+            for out in self.session.logoff() {
+                let _ = send(&self.socket, out.to, &out.datagram);
+            }
+            el.exit();
+            return;
+        }
         if self.quit {
             // Item FX4: leaving gameplay saves and sends `0xF653` first, then the epilogue's
             // `ExecuteLogOff`; then `LogOffServer`, so ACE reaps the session at once.

@@ -162,6 +162,12 @@ pub const ACRE: &[Switch] = &[
         "<name>: acre: enter this character unattended (the probes).",
     ),
     sw(
+        "enter",
+        None,
+        Kind::Required,
+        "<name>: acre: the interactive client; the selection screen enters this character on its first list (a launcher's pick).",
+    ),
+    sw(
         "install",
         None,
         Kind::Required,

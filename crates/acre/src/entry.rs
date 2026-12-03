@@ -16,7 +16,7 @@
 //!
 //! ```text
 //! acre -h HOST[:PORT] [-p PORT] -a ACCOUNT [-v PASSWORD]   # retail's switches, `ui/prefs.md` §2.3
-//!           [--character NAME] [--install DIR] [--size WxH] [--timeout-ms N]
+//!           [--character NAME | --enter NAME] [--install DIR] [--size WxH] [--timeout-ms N]
 //!           [--place WID:X,Y,WxH] [--debug-line | --debug-line=minimal] [--capture]
 //!           [--trace-steps]
 //!           [--log | --no-console-log | --console-log DIR]
@@ -113,6 +113,7 @@ fn parse_args() -> Result<Args, String> {
         account: String::new(),
         password: String::new(),
         character: None,
+        enter: None,
         install: PathBuf::new(),
         install_source: crate::install::InstallSource::Switch, // both set by the resolve below
         draw_distance: None,
@@ -327,6 +328,7 @@ fn acre_switch(
             );
         }
         "character" => a.character = Some(val.to_string()),
+        "enter" => a.enter = Some(val.to_string()),
         "install" => *install = Some(val.to_string().into()),
         "timeout-ms" => a.timeout_ms = val.to_string().parse().map_err(|e| format!("{e}"))?,
         #[cfg(feature = "probes")]
