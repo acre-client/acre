@@ -5774,6 +5774,11 @@ impl Client {
         // The process's `SoundManager` goes back to the pre-world screens (item CG1): one
         // `Client::InitUI` per process (`audio/sound.md` §3.1), not one per world.
         ui.sound = sound;
+        // Item ENT1: `--enter` is the LAUNCH's pick only — the list the player logs off to is
+        // theirs (a re-entry here would re-enter the same character at once; the owner,
+        // 2026-12-03). An auto-relaunch feature would arm it again on purpose.
+        let mut args = args;
+        args.enter = None;
         let mut front = Frontend::new(args, socket, session, tables, spell_table, ui, display, ext);
         // `physics/frame.md` §3.4: the process clock is NOT the world's. The App's
         // counter base, `Timer` and sweep go back into the front end, which feeds
