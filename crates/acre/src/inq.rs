@@ -177,13 +177,21 @@ impl Qualities<'_> {
     }
 
     /// `InqAttribute2nd(id, raw)` (§3.3 / §3.3.2): a maximum (odd id) is the
-    /// computed sum — with 379 and 11.6096's `2 × 390` for health — and a current
-    /// (even id) the received `_current_level`; unless `raw`, the sum goes through
-    /// [`enchant_attribute_2nd`], which refuses the current ids.
+    /// computed sum — the formula over `InqAttribute(n, raw)` with THIS call's `raw`
+    /// (A·R538: enchanted attributes on the HUD's `raw = 0` path), with 379 and
+    /// 11.6096's `2 × 390` for health — and a current (even id) the received
+    /// `_current_level`; unless `raw`, the sum goes through [`enchant_attribute_2nd`],
+    /// which refuses the current ids.
     pub fn inq_attribute_2nd(&self, id: u32, raw: bool) -> Option<u32> {
         let sum = if vital_is_maximum(id) {
             // The 32-bit sum retail keeps; the pass lifts it unsigned.
-            self.sheet.vital_maximum(id, self.tables, self.props)? as u32
+            if raw {
+                self.sheet.vital_maximum(id, self.tables, self.props)? as u32
+            } else {
+                self.sheet
+                    .vital_maximum_over(id, self.tables, self.props, &|a| self.inq_attribute(a))?
+                    as u32
+            }
         } else {
             self.sheet.vital_current(id)?
         };

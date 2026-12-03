@@ -305,12 +305,26 @@ impl CharacterSheet {
     /// **raw** maximum, the one `InqAttribute2nd(id, raw = 1)` answers. `None` when
     /// the slot is empty or the formula's `_z` is zero (§4.5 — a failure, not a zero).
     pub fn vital_maximum(&self, id: u32, t: &Tables, props: &PropertyStore) -> Option<i64> {
+        self.vital_maximum_over(id, t, props, &|a| self.attribute(a))
+    }
+
+    /// The same sum over a caller-supplied attribute reader — `InqAttribute(n, raw)` with the
+    /// caller's flag (§3.3, A·R538): the HUD's `raw = 0` maximum reads the ENCHANTED attributes,
+    /// which `acre::inq` supplies (the registry is `ac-magic`'s); `raw = 1` is [`Self::vital_maximum`].
+    /// A missing attribute contributes 0.
+    pub fn vital_maximum_over(
+        &self,
+        id: u32,
+        t: &Tables,
+        props: &PropertyStore,
+        attribute: &dyn Fn(u32) -> Option<u32>,
+    ) -> Option<i64> {
         let slot = vital_slot(id)?;
         let rec = self.vitals[slot]?;
         let f = t.vitals.slot_formula(slot)?;
         let base = f.calculate(
-            self.attribute(f.attr1).unwrap_or(0),
-            self.attribute(f.attr2).unwrap_or(0),
+            attribute(f.attr1).unwrap_or(0),
+            attribute(f.attr2).unwrap_or(0),
         )?;
         let bonus = if slot == 0 {
             let enlightenment = props.ints.get(&ENLIGHTENMENT).copied().unwrap_or(0);
