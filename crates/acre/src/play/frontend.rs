@@ -5229,6 +5229,14 @@ impl Frontend {
             chargen.is_some_and(|c| c.appearance_view.holds_gfx(id) || c.summary_view.holds_gfx(id))
         });
         self.tick_front_sound();
+        // Item EXT3: the host's pre-world tick; its one action is the epilogue's quit.
+        let mut front_actions = Vec::new();
+        self.ext.front_tick(&mut front_actions);
+        for a in front_actions {
+            match a {
+                crate::ext::FrontAction::Quit => self.quit = true,
+            }
+        }
         // §6.17.3: the Appearance page's global message 3 — the zoom, then the rotation.
         self.appearance_view_tick();
         // The same message 3 to the creator's focused edit Text: the caret's blink (item CG5).

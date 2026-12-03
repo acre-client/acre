@@ -131,6 +131,14 @@ pub enum Action {
     ShowOsWindow(bool),
 }
 
+/// Item EXT3: what a host may ask of the pre-world screens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrontAction {
+    /// Leave through the epilogue: the log-off on the wire, then the process ends (what the
+    /// selection screen's own Exit does).
+    Quit,
+}
+
 /// The host's side of the seams. Every method has a no-op default; [`NoExtensions`] is the
 /// vanilla binary's implementation.
 pub trait Extensions {
@@ -144,6 +152,11 @@ pub trait Extensions {
     fn events(&mut self, _events: &[Event]) {}
     /// Seam 2 + 3: the frame's read-only view; push [`Action`]s to have them performed now.
     fn tick(&mut self, _app: &App, _frame: &Frame, _actions: &mut Vec<Action>) {}
+    /// Item EXT3: the pre-world screens' frame (character selection, creation, the intro):
+    /// no view, the one action a host can ask for there is [`FrontAction::Quit`]. Lets a host
+    /// keep its connection to a launcher alive before the world, so a launcher's Quit reaches
+    /// a client sitting on the character list (the owner, 2026-12-03).
+    fn front_tick(&mut self, _actions: &mut Vec<FrontAction>) {}
     /// Seam 3: a path refused an action (its own line already printed where it does).
     fn refused(&mut self, _action: &Action, _why: &str) {}
     /// Seam 4: the gameplay tree exists; build panels under `ui.gameplay_root`.
