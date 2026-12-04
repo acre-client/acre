@@ -622,8 +622,12 @@ impl App {
         // re-applies; it writes no `auto_run` — autorun keeps running while typing
         // (`physics/movement.md` §3.9.1 (e) "Not a cancel").
         let keys = if self.typing {
+            // Item EXT9: a host's held keys survive typing (only the player's are dropped).
             MoveKeys {
                 auto_run: self.keys.auto_run,
+                fwd: self.keys.fwd && self.host_keys[0],
+                turn_l: self.keys.turn_l && self.host_keys[1],
+                turn_r: self.keys.turn_r && self.host_keys[2],
                 ..MoveKeys::default()
             }
         } else {

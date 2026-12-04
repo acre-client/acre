@@ -1207,6 +1207,10 @@ pub struct App {
     /// key edge (item CS1).
     pub last_keys: Option<(crate::play::input::MoveKeys, bool)>,
     pub typing: bool,
+    /// Item EXT9: the movement keys a host holds — forward, turn left, turn right. They stay
+    /// applied while the player types (the chat box takes the keyboard, not the host's keys;
+    /// the owner: VTank kept walking with the chat open).
+    pub host_keys: [bool; 3],
     /// `panels.md` §5.4.6 (A·R47 — board defect 51a): which chat window's
     /// entry is open while [`App::typing`] is set.
     ///
@@ -4690,6 +4694,7 @@ pub fn build_app(
         keys: MoveKeys::default(),
         last_keys: None,
         typing: false,
+        host_keys: [false; 3],
         chat_window: MAIN_CHAT_WINDOW_ID,
         draft: String::new(),
         chat: crate::play::chat::ChatState::new(use_turbine_chat),

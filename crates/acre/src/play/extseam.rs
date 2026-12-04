@@ -80,6 +80,12 @@ impl App {
                 let Some(id) = self.ui.actions.id_for(key.action_name()) else {
                     return Err("the keymap has no such movement action");
                 };
+                match key {
+                    crate::ext::MoveKey::Forward => self.host_keys[0] = *down,
+                    crate::ext::MoveKey::TurnLeft => self.host_keys[1] = *down,
+                    crate::ext::MoveKey::TurnRight => self.host_keys[2] = *down,
+                    _ => {}
+                }
                 self.movement_action(id, *down);
             }
             Action::MoveToPosition {

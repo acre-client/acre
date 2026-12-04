@@ -370,8 +370,11 @@ impl MoveDriver {
     /// machine of `physics/movement.md` §3.8 walking the body; the frame's
     /// `AutonomousPosition` reports it.
     pub fn host_move_to(&mut self, target: Position, stop_distance: f32) {
+        // Run the whole way (the owner: the default 15 m walk-in looked slow); a player
+        // holding run walks only when they choose to.
         let params = ac_physics::moveto::MovementParameters {
             distance_to_object: stop_distance.max(0.1),
+            walk_run_threshhold: 0.0,
             ..Default::default()
         };
         self.sim.obj.last_move_was_autonomous = true;
