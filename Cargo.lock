@@ -20,7 +20,7 @@ checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
 
 [[package]]
 name = "ac-audio"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "ac-dat",
  "ac-types",
@@ -30,7 +30,7 @@ dependencies = [
 
 [[package]]
 name = "ac-character"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "ac-dat",
  "ac-object",
@@ -40,7 +40,7 @@ dependencies = [
 
 [[package]]
 name = "ac-combat"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "ac-proto",
  "ac-types",
@@ -48,7 +48,7 @@ dependencies = [
 
 [[package]]
 name = "ac-dat"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "ac-types",
  "miniz_oxide",
@@ -57,7 +57,7 @@ dependencies = [
 
 [[package]]
 name = "ac-inventory"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "ac-proto",
  "ac-types",
@@ -66,7 +66,7 @@ dependencies = [
 
 [[package]]
 name = "ac-magic"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "ac-dat",
  "ac-object",
@@ -76,14 +76,14 @@ dependencies = [
 
 [[package]]
 name = "ac-net"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "thiserror 2.0.20",
 ]
 
 [[package]]
 name = "ac-object"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "ac-proto",
  "ac-types",
@@ -92,7 +92,7 @@ dependencies = [
 
 [[package]]
 name = "ac-physics"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "ac-types",
  "ac-world",
@@ -102,7 +102,7 @@ dependencies = [
 
 [[package]]
 name = "ac-proto"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "ac-types",
  "thiserror 2.0.20",
@@ -110,7 +110,7 @@ dependencies = [
 
 [[package]]
 name = "ac-render"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "ac-dat",
  "ac-types",
@@ -126,7 +126,7 @@ dependencies = [
 
 [[package]]
 name = "ac-social"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "ac-proto",
  "ac-types",
@@ -134,14 +134,14 @@ dependencies = [
 
 [[package]]
 name = "ac-types"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "glam",
 ]
 
 [[package]]
 name = "ac-ui"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "ac-dat",
  "ac-render",
@@ -151,7 +151,7 @@ dependencies = [
 
 [[package]]
 name = "ac-world"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "ac-dat",
  "ac-types",
@@ -160,7 +160,7 @@ dependencies = [
 
 [[package]]
 name = "ac-world-interact"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "ac-inventory",
  "ac-proto",
@@ -169,7 +169,7 @@ dependencies = [
 
 [[package]]
 name = "acre"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "ac-audio",
  "ac-character",

@@ -102,6 +102,22 @@ pub enum Action {
     GiveSelected,
     /// `App::move_selected_to_main_pack`.
     MoveSelectedToMainPack,
+    /// Item EXT9 (keys mode): a movement key pressed or released through the client's own
+    /// keyboard path (`App::movement_action` — `HandleKeyboardCommand`, the take-back, the
+    /// `MoveToState` on each edge, exactly as a key does). The host's steering decides the
+    /// edges; to the server it is a player at the keys.
+    MoveKey { key: MoveKey, down: bool },
+    /// Item EXT9 (move-to mode): the client's own `MoveToPosition` toward a point
+    /// (`physics/movement.md` §3.8) — `objcell` and the cell-local origin — stopping within
+    /// `stop_distance`. Only `AutonomousPosition` reports it (retail has no player-initiated
+    /// move-to; this is the comparison mode). Cancelled by any key or server movement.
+    MoveToPosition {
+        objcell: u32,
+        origin: [f32; 3],
+        stop_distance: f32,
+    },
+    /// Item EXT9: cancel a move-to started by [`Action::MoveToPosition`].
+    StopMoveTo,
     /// Item EXT5: `App::set_attack_power` — the power bar, as the slider sets it
     /// (`ui/panels.md` §6.11.5 item 6: `p` clamped to [0, 1]); the thumb follows.
     AttackPower(f32),
@@ -233,4 +249,31 @@ impl Extensions for NoExtensions {}
 /// The box the `acre` binary passes.
 pub fn no_extensions() -> Box<dyn Extensions> {
     Box::new(NoExtensions)
+}
+
+/// Item EXT9: the movement keys a host may hold, by their keymap action names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveKey {
+    Forward,
+    Backup,
+    TurnLeft,
+    TurnRight,
+    StrafeLeft,
+    StrafeRight,
+    WalkMode,
+}
+
+impl MoveKey {
+    /// The keymap action's name (`MovementForward`, …).
+    pub fn action_name(self) -> &'static str {
+        match self {
+            MoveKey::Forward => "MovementForward",
+            MoveKey::Backup => "MovementBackup",
+            MoveKey::TurnLeft => "MovementTurnLeft",
+            MoveKey::TurnRight => "MovementTurnRight",
+            MoveKey::StrafeLeft => "MovementStrafeLeft",
+            MoveKey::StrafeRight => "MovementStrafeRight",
+            MoveKey::WalkMode => "MovementWalkMode",
+        }
+    }
 }

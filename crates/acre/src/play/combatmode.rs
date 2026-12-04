@@ -534,6 +534,29 @@ impl App {
         (sel.map(ac_types::ObjectId), attackable)
     }
 
+    /// Item EXT9 (move-to mode): start the client's own move-to toward a point for a host.
+    pub fn host_move_to(&mut self, objcell: u32, origin: [f32; 3], stop_distance: f32) -> bool {
+        let Some(d) = self.driver.as_mut() else {
+            return false;
+        };
+        let target = ac_types::position::Position::new(
+            ac_types::LandcellId(objcell),
+            ac_types::frame::Frame::from_origin(glam::Vec3::from(origin)),
+        );
+        d.host_move_to(target, stop_distance);
+        self.log(&format!(
+            "move: a host move-to {objcell:#010x} {origin:?} within {stop_distance} m (EXT9)"
+        ));
+        true
+    }
+
+    /// Item EXT9: cancel the host's move-to.
+    pub fn host_stop_move_to(&mut self) {
+        if let Some(d) = self.driver.as_mut() {
+            d.host_stop_move_to();
+        }
+    }
+
     /// Item EXT5: a host's power bar — the slider's own law (`set_ui_power_from_slider`,
     /// `dwParam1 × 0.001`, clamped), the thumb moved with it.
     pub fn set_attack_power(&mut self, p: f32) {

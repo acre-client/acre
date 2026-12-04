@@ -76,6 +76,22 @@ impl App {
                     return Err("no item passed the salvage panel's law, nothing was sent");
                 }
             }
+            Action::MoveKey { key, down } => {
+                let Some(id) = self.ui.actions.id_for(key.action_name()) else {
+                    return Err("the keymap has no such movement action");
+                };
+                self.movement_action(id, *down);
+            }
+            Action::MoveToPosition {
+                objcell,
+                origin,
+                stop_distance,
+            } => {
+                if !self.host_move_to(*objcell, *origin, *stop_distance) {
+                    return Err("no body to move");
+                }
+            }
+            Action::StopMoveTo => self.host_stop_move_to(),
             Action::AttackPower(p) => self.set_attack_power(*p),
             Action::AttackHeight(h) => self.attack_height_press(*h),
             Action::AttackRelease => self.attack_release(),

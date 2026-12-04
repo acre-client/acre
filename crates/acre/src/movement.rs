@@ -366,6 +366,32 @@ impl MoveDriver {
         self.sim.obj.position
     }
 
+    /// Item EXT9 (move-to mode): `MoveToPosition` started by the client for a host — the
+    /// machine of `physics/movement.md` §3.8 walking the body; the frame's
+    /// `AutonomousPosition` reports it.
+    pub fn host_move_to(&mut self, target: Position, stop_distance: f32) {
+        let params = ac_physics::moveto::MovementParameters {
+            distance_to_object: stop_distance.max(0.1),
+            ..Default::default()
+        };
+        self.sim.obj.last_move_was_autonomous = true;
+        self.apply(&Command::MoveTo {
+            target,
+            params: Box::new(params),
+        });
+    }
+
+    /// Item EXT9: the host's move-to cancelled (`CancelMoveTo`, both motion states back to
+    /// Ready through the machine's own cancel).
+    pub fn host_stop_move_to(&mut self) {
+        let _ = self.sim.moveto.cancel_move_to(&mut self.sim.obj);
+    }
+
+    /// Item EXT9: a move-to is under way.
+    pub fn moving_to(&self) -> bool {
+        !self.sim.moveto.is_idle()
+    }
+
     pub fn heading(&self) -> f32 {
         self.sim.obj.position.frame.heading()
     }

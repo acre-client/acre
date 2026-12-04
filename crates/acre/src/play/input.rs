@@ -1282,7 +1282,7 @@ impl App {
     /// [`MoveKeys`], the jump's two edges, Autorun and Stop (`physics/movement.md` §3.9.1,
     /// `ui/framework.md` §3.11.10). The four stance actions have no handler in this client
     /// and go to the fan-out on their press.
-    fn movement_action(&mut self, action: u32, start: bool) {
+    pub(crate) fn movement_action(&mut self, action: u32, start: bool) {
         // Item LF4 — no body before the player's create: the `CommandInterpreter` is not active
         // without a player (`physics/movement.md` §3.9.1 (b) 1: "no player → nothing").
         if self.driver.is_none() {
