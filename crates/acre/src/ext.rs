@@ -108,6 +108,22 @@ pub enum Action {
     /// stack onto another does. Refused by the resolver's own tests (not the same kind, a full
     /// destination, an item action already in flight).
     MergeStack { from: u32, to: u32 },
+    /// Item EXT6: `App::move_item` — an item BY ID into a container on the inventory's own
+    /// resolvers: `container` 0 or the player = `PlaceInBackpack` (the pickup, the pack the
+    /// option names), else `AttemptToPlaceInContainer(item, player, container, merge, placement)`
+    /// (a side pack). Every §3.14 test the player's own drop makes applies; one item action in
+    /// flight at a time (the serialiser refuses a second).
+    MoveItem {
+        item: u32,
+        container: u32,
+        placement: i32,
+    },
+    /// Item EXT8: `App::salvage_items` — salvage through the ust without the player's drops:
+    /// the panel opened on `tool`, each item added by the panel's own suitability law
+    /// (`ui/panels.md` §6.34.3: a valid material, `_structure < 100`, the Salvage Multiple
+    /// clause), `0x027D` sent for the rows that passed, the panel closed. Items the law
+    /// refused are left out silently, as the panel leaves them.
+    Salvage { tool: u32, items: Vec<u32> },
     /// `App::examine_object` (0 enters target mode, as the key does).
     Examine(u32),
     /// `App::vendor_buy_single` — the amount is the vendor window's split strip, as the

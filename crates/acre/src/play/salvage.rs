@@ -422,6 +422,27 @@ impl App {
         self.salvage_flush();
     }
 
+    /// Item EXT8: a host's salvage — `OpenSalvagePanel(tool)`, each item through the panel's
+    /// own drop law (`salvage_drop`: suitability, the Salvage Multiple clause), `Salvage()` for
+    /// the rows that passed, then the panel hidden (which flushes, sending nothing more).
+    /// Returns how many rows were sent.
+    pub fn salvage_items(&mut self, tool: u32, items: &[u32]) -> usize {
+        self.salvage_open(tool);
+        for &id in items {
+            self.salvage_drop(DragIcon {
+                object: id,
+                container: 0,
+                flags: 0,
+            });
+        }
+        let n = self.salvage.rows.len();
+        if n > 0 {
+            self.salvage_send();
+        }
+        self.salvage_panel_visible(false);
+        n
+    }
+
     /// `ListenToElementMessage` message 1 (§6.34.5, §6.34.6): *Salvage* `0x10000076` →
     /// `Salvage()`; the close button `0x10000078` → `SetVisible(0)`. Answers whether
     /// `element` was one of them.

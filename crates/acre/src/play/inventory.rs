@@ -2951,6 +2951,35 @@ impl App {
     /// `CPlayerSystem::PlaceInBackpack(selectedID, TRUE)`: [`App::pick_up_selected`]'s one
     /// function with the boolean flipped (`world/inventory.md` §3.14.6 step 2 — the main pack
     /// whatever pack is open or the option says), item IS1.
+    /// Item EXT6: a host's move of `item` into `container` — `PlaceInBackpack(item, false)`
+    /// for the player (or 0), else `AttemptToPlaceInContainer(item, player, container, merge,
+    /// placement)` — through [`App::run_drop_plan`] on a synthetic drag. `true` = sent.
+    pub fn move_item(&mut self, item: u32, container: u32, placement: i32) -> bool {
+        let Some(me) = self.session.player_id().map(|p| p.0) else {
+            return false;
+        };
+        let drag = ItemDrag::synthetic(item);
+        let sent = if container == 0 || container == me {
+            self.run_drop_plan(
+                move |ctx| ac_inventory::place::place_in_backpack(ctx, item, false),
+                &drag,
+            )
+        } else {
+            self.run_drop_plan(
+                move |ctx| {
+                    ac_inventory::place::attempt_to_place_in_container(
+                        ctx, item, me, container, true, placement,
+                    )
+                },
+                &drag,
+            )
+        };
+        if sent.is_some() {
+            self.show_pending_in_player(item);
+        }
+        sent.is_some()
+    }
+
     /// Item EXT7: a host's stack merge — `AttemptMerge(from, into, quiet = false)` through
     /// [`App::run_drop_plan`] on a synthetic drag, exactly the drop of `from` onto `into`
     /// (§3.14.4: the whole source clamped to the destination's headroom). `true` = sent.

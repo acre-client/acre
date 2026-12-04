@@ -62,6 +62,20 @@ impl App {
             Action::DropSelected => self.selection_place_in_3d(false),
             Action::GiveSelected => self.selection_place_in_3d(true),
             Action::MoveSelectedToMainPack => self.move_selected_to_main_pack(),
+            Action::MoveItem {
+                item,
+                container,
+                placement,
+            } => {
+                if !self.move_item(*item, *container, *placement) {
+                    return Err("the move was refused or nothing was sent");
+                }
+            }
+            Action::Salvage { tool, items } => {
+                if self.salvage_items(*tool, items) == 0 {
+                    return Err("no item passed the salvage panel's law, nothing was sent");
+                }
+            }
             Action::MergeStack { from, to } => {
                 if !self.merge_stack(*from, *to) {
                     return Err("the merge was refused or nothing was sent");
