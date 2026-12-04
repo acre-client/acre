@@ -110,8 +110,12 @@ pub enum Action {
     MergeStack { from: u32, to: u32 },
     /// `App::examine_object` (0 enters target mode, as the key does).
     Examine(u32),
-    /// `App::vendor_buy_single`.
+    /// `App::vendor_buy_single` — the amount is the vendor window's split strip, as the
+    /// quick buy's is.
     VendorBuy(u32),
+    /// Item EXT13: `App::vendor_buy_n` — the quick buy with the amount given, so a host's
+    /// "one note" is one note whatever the panel's split strip says.
+    VendorBuyAmount { object: u32, amount: u32 },
     /// `App::vendor_buy_all`.
     VendorBuyAll,
     /// `App::vendor_add_to_sell`.

@@ -93,6 +93,14 @@ impl App {
     /// else `0x005F {vendor, [(n, object)], trade_id}` and, for an alternate currency,
     /// `m_last_sale` = *p*. Answers whether it sent.
     pub fn vendor_buy_single(&mut self, object: u32) -> bool {
+        let n = self.vendor_split_amount(object);
+        self.vendor_buy_n(object, n)
+    }
+
+    /// Item EXT13: the quick buy with an EXPLICIT amount, for a host — the split strip's size
+    /// is the panel's, and a host that buys "one note" must not inherit it (the owner's sale
+    /// bought two notes per buy, 2026-12-03). The same preflights and `0x005F`.
+    pub fn vendor_buy_n(&mut self, object: u32, n: i32) -> bool {
         let (Some(profile), vendor) = (
             self.session.vendor_model().profile().cloned(),
             self.vendor.shop_vendor,
@@ -102,7 +110,7 @@ impl App {
         if vendor == 0 {
             return false;
         }
-        let n = self.vendor_split_amount(object);
+        let n = n.max(1);
         let f = self.vendor_facts(object);
         let p = law::sell_price(
             law::unit_value(f.value, f.stack),

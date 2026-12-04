@@ -73,6 +73,11 @@ impl App {
                     return Err("the vendor did not take the buy");
                 }
             }
+            Action::VendorBuyAmount { object, amount } => {
+                if !self.vendor_buy_n(*object, i32::try_from(*amount).unwrap_or(i32::MAX)) {
+                    return Err("the vendor did not take the buy");
+                }
+            }
             Action::VendorBuyAll => self.vendor_buy_all(),
             Action::VendorAddToSell(item) => self.vendor_add_to_sell(*item),
             Action::VendorSell(object) => self.vendor_sell_item(*object),
