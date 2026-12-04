@@ -1700,6 +1700,7 @@ impl InventoryModel {
             max_structure: pwd.max_structure.unwrap_or(0) as u32,
             material_type: pwd.material_type.unwrap_or(0),
             wcid: pwd.wcid,
+            workmanship_centi: (pwd.workmanship.unwrap_or(0.0) * 100.0).round() as u32,
         };
         let old = match self.objects.get(&gid) {
             Some(o) => o.weenie,

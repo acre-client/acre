@@ -75,6 +75,9 @@ pub struct WeenieDesc {
     /// shares its pixels with the capacity bar, which is why a client must
     /// implement both rules or the two collide.
     pub structure: u32,
+    /// `_workmanship` in hundredths (the descriptor's float; `Eq` kept) — a salvage bag's
+    /// average workmanship (item EXT14).
+    pub workmanship_centi: u32,
     pub max_structure: u32,
     /// `_material_type` — `ui/panels.md` §6.34.3's `IsValidMaterialType` input and the
     /// Salvage Multiple clause's operand (item SV1); 0 when the descriptor carries none.

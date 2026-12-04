@@ -652,6 +652,9 @@ pub struct PublicWeenieDesc {
     /// object plays on a refused mover (`physics/collision.md` §3.16.2 / §3.16.7,
     /// item HB1): `0x98` on every retail house create.
     pub pscript: Option<u16>,
+    /// Field 24 (`0x1000000`): `_workmanship`, a float — a salvage bag's average workmanship,
+    /// an item's quality (item EXT14: the host combines bags by workmanship band).
+    pub workmanship: Option<f32>,
     /// `house_owner_iid` (header bit `0x2000000`, field 26) — the owner of a
     /// house object; `CanMoveInto` admits everyone when it is 0 (§3.16.3).
     pub house_owner_iid: Option<u32>,
@@ -722,9 +725,8 @@ impl PublicWeenieDesc {
         let blip_color = if h(0x100000) { Some(r.u8()?) } else { None };
         let radar_enum = if h(0x800000) { Some(r.u8()?) } else { None };
         let pscript = if h(0x8000000) { Some(r.u16()?) } else { None };
-        if h(0x1000000) {
-            r.f32()?; // workmanship (enum-name erratum: not RadarDistance)
-        }
+        // workmanship (enum-name erratum: not RadarDistance) — retained (item EXT14).
+        let workmanship = if h(0x1000000) { Some(r.f32()?) } else { None };
         if h(0x200000) {
             r.u16()?; // burden (enum-name erratum: not VendorClassID)
         }
@@ -799,6 +801,7 @@ impl PublicWeenieDesc {
             monarch,
             pet_owner,
             pscript,
+            workmanship,
             house_owner_iid,
             house_restrictions,
             hook_item_types,
