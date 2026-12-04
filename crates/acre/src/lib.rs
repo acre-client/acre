@@ -940,6 +940,12 @@ pub enum Event {
     /// the opcode is shared with §3.8's item uses, and one arriving with no cast open
     /// is counted by the model rather than surfaced here.
     CastClosed { closed: Box<ClosedCast> },
+    /// Item EXT12: one of §3.9's combat events (`AttackDone`, the hit / evade / resist
+    /// notifications, `KillerNotification`, `UpdateHealth` …), typed, for a host. The
+    /// client's own handling runs beside it.
+    Combat {
+        event: Box<ac_proto::combatevents::CombatEvent>,
+    },
     /// One of `messages-inbound.md` §3.13's chat-band messages, already routed through
     /// the chat model (`ac_social::ChatModel`).
     ///
@@ -6343,6 +6349,10 @@ impl Session {
         // has to run before anything keys on the leading `u32` being an opcode.
         match CombatEventMessage::decode(blob) {
             Some(Ok(m)) => {
+                // Item EXT12: the typed event for a host, beside the client's own handling.
+                step.events.push(Event::Combat {
+                    event: Box::new(m.event.clone()),
+                });
                 self.handle_combat_event(&m, step);
                 return;
             }

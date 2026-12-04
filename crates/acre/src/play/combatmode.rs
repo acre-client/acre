@@ -534,6 +534,28 @@ impl App {
         (sel.map(ac_types::ObjectId), attackable)
     }
 
+    /// Item EXT5: a host's power bar — the slider's own law (`set_ui_power_from_slider`,
+    /// `dwParam1 × 0.001`, clamped), the thumb moved with it.
+    pub fn set_attack_power(&mut self, p: f32) {
+        let param = (p.clamp(0.0, 1.0) * 1000.0).round() as u32;
+        self.session.combat_mut().set_ui_power_from_slider(param);
+        let p = self.session.combat().ui_power();
+        self.combat_desired_power_changed(p);
+        self.log(&format!("combat: a host set the power bar → {p:.3} (EXT5)"));
+    }
+
+    /// Item EXT5: a host's height key PRESS — [`App::combat_action`]'s height arm without
+    /// the keymap: the height set, the request started, the notice.
+    pub fn attack_height_press(&mut self, h: ac_combat::AttackHeight) {
+        self.combat_height_press(h);
+        self.combat_attack_height_changed(h);
+    }
+
+    /// Item EXT5: a host's height key RELEASE.
+    pub fn attack_release(&mut self) {
+        self.combat_release();
+    }
+
     /// `SetRequestedAttackHeight(h)` (§3.9.3.1 item 4) — a key press or a member's 0x1C.
     fn combat_height_press(&mut self, h: ac_combat::AttackHeight) {
         // Item LF5 — `ui/frontend.md` §3.6.5.3 item 6: before the player's create the readiness

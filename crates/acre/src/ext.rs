@@ -102,6 +102,16 @@ pub enum Action {
     GiveSelected,
     /// `App::move_selected_to_main_pack`.
     MoveSelectedToMainPack,
+    /// Item EXT5: `App::set_attack_power` — the power bar, as the slider sets it
+    /// (`ui/panels.md` §6.11.5 item 6: `p` clamped to [0, 1]); the thumb follows.
+    AttackPower(f32),
+    /// Item EXT5: `App::attack_height_press` — the height key's PRESS (`messages-outbound.md`
+    /// §3.9.3.1 item 2): the height set and an attack request started at the selection, the
+    /// client's own Repeat Attacks carrying the swings after it, exactly as the key does.
+    AttackHeight(ac_combat::AttackHeight),
+    /// Item EXT5: `App::attack_release` — the height key's RELEASE (ends the key hold; the
+    /// attack request already started runs on).
+    AttackRelease,
     /// Item EXT7: `App::merge_stack` — `ItemHolder::AttemptMerge(from, into)` on the
     /// inventory's own resolver (`world/inventory.md` §3.14.4: the amount is the source's whole
     /// stack clamped to the destination's headroom; `0x0054 StackableMerge`), as a drop of one

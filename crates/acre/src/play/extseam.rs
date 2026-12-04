@@ -76,6 +76,9 @@ impl App {
                     return Err("no item passed the salvage panel's law, nothing was sent");
                 }
             }
+            Action::AttackPower(p) => self.set_attack_power(*p),
+            Action::AttackHeight(h) => self.attack_height_press(*h),
+            Action::AttackRelease => self.attack_release(),
             Action::MergeStack { from, to } => {
                 if !self.merge_stack(*from, *to) {
                     return Err("the merge was refused or nothing was sent");
