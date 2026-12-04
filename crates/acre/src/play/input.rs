@@ -668,9 +668,12 @@ impl App {
                 _ => None,
             };
             self.last_keys = Some(snap);
+            // Item EXT9: while a host holds keys the run hold stays (typing drops only the
+            // player's hold — the owner saw the bot drop to a walk when the chat opened).
+            let host_holding = self.host_keys.iter().any(|k| *k);
             let raw = keys.apply_to(
                 &self.driver.as_ref().expect(BODY).raw_state(),
-                self.typing,
+                self.typing && !host_holding,
                 self.run_as_default(),
                 reapply,
                 edge_from.as_ref(),
