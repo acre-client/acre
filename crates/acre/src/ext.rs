@@ -102,6 +102,12 @@ pub enum Action {
     GiveSelected,
     /// `App::move_selected_to_main_pack`.
     MoveSelectedToMainPack,
+    /// Item EXT7: `App::merge_stack` — `ItemHolder::AttemptMerge(from, into)` on the
+    /// inventory's own resolver (`world/inventory.md` §3.14.4: the amount is the source's whole
+    /// stack clamped to the destination's headroom; `0x0054 StackableMerge`), as a drop of one
+    /// stack onto another does. Refused by the resolver's own tests (not the same kind, a full
+    /// destination, an item action already in flight).
+    MergeStack { from: u32, to: u32 },
     /// `App::examine_object` (0 enters target mode, as the key does).
     Examine(u32),
     /// `App::vendor_buy_single`.

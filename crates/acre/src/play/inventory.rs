@@ -2951,6 +2951,18 @@ impl App {
     /// `CPlayerSystem::PlaceInBackpack(selectedID, TRUE)`: [`App::pick_up_selected`]'s one
     /// function with the boolean flipped (`world/inventory.md` §3.14.6 step 2 — the main pack
     /// whatever pack is open or the option says), item IS1.
+    /// Item EXT7: a host's stack merge — `AttemptMerge(from, into, quiet = false)` through
+    /// [`App::run_drop_plan`] on a synthetic drag, exactly the drop of `from` onto `into`
+    /// (§3.14.4: the whole source clamped to the destination's headroom). `true` = sent.
+    pub fn merge_stack(&mut self, from: u32, into: u32) -> bool {
+        let drag = ItemDrag::synthetic(from);
+        self.run_drop_plan(
+            move |ctx| ac_inventory::place::attempt_merge(ctx, from, into, false),
+            &drag,
+        )
+        .is_some()
+    }
+
     pub fn move_selected_to_main_pack(&mut self) {
         let Some((id, name)) = self.selected.clone() else {
             self.log("nothing selected to place in the main pack");

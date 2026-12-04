@@ -62,6 +62,11 @@ impl App {
             Action::DropSelected => self.selection_place_in_3d(false),
             Action::GiveSelected => self.selection_place_in_3d(true),
             Action::MoveSelectedToMainPack => self.move_selected_to_main_pack(),
+            Action::MergeStack { from, to } => {
+                if !self.merge_stack(*from, *to) {
+                    return Err("the merge was refused or nothing was sent");
+                }
+            }
             Action::Examine(object) => self.examine_object(*object),
             Action::VendorBuy(object) => {
                 if !self.vendor_buy_single(*object) {
