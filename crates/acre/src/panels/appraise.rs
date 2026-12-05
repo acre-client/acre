@@ -3038,7 +3038,9 @@ mod tests {
         assert_eq!(b.text(), "", "Cleave is gated on > 1");
         let mut b = Body::new();
         show_special_properties(&mut b, &profile(&[(292, 2)]), &NoEnv);
-        assert_eq!(b.text(), "Cleave: 2 enemies in front arc.");
+        // Row 10 ends with its trailing blank (A·R540: the empty line-separated append after
+        // the properties), as the tether case below already expects.
+        assert_eq!(b.text(), "Cleave: 2 enemies in front arc.\n");
         // `Bool 130` is the TETHER, not Biting Strike, and it can stand alone.
         let mut p = AppraisalProfile::default();
         p.props.bools.insert(130, 1);

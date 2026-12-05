@@ -915,13 +915,14 @@ pub fn effect_matches_ui_type(ui_type: u32, beneficial: bool) -> bool {
     }
 }
 
-/// `EffectInfoRegion::Update(double)` (§6.15): s = trunc(seconds); s < 0 →
-/// ""; under an hour "%d:%02d" (minutes, seconds), else "%d:%02d:%02d".
+/// `EffectInfoRegion::Update(double)` (§6.15, A·R541): the DOUBLE below 0.0 → "" (tested
+/// before truncation, so −0.5 is blank, not "0:00"); else s = trunc(seconds), under an hour
+/// "%d:%02d" (minutes, seconds), else "%d:%02d:%02d".
 pub fn duration_text(seconds: f64) -> String {
-    let s = seconds.trunc() as i64;
-    if s < 0 {
+    if seconds < 0.0 {
         return String::new();
     }
+    let s = seconds.trunc() as i64;
     if s / 3600 == 0 {
         format!("{}:{:02}", s / 60, s % 60)
     } else {
@@ -929,8 +930,10 @@ pub fn duration_text(seconds: f64) -> String {
     }
 }
 
-/// `RebuildList` (§6.15): the registry's effects whose spell passes the
-/// window's type, inserted ascending by spell NAME (a byte-wise `strcmp`).
+/// `RebuildList` (§6.15): the duel SURVIVORS (`EnchantmentRegistry::in_effect`, one row per
+/// spell category, the stronger layer — A·R541, BUFFLIST1) whose spell passes the window's
+/// type, inserted ascending by spell NAME (a byte-wise `strcmp`). A surpassed layer never
+/// shows; the row's timer is the winner's own.
 /// The remaining time is the record's STORED start (rebased when its message was read,
 /// §3.11.2) + its duration − `now`.
 /// `spell_layers(spell_id)` is `crate::panels::spell_icon`'s answer for that
@@ -944,7 +947,7 @@ pub fn effect_rows(
     spell_layers: &dyn Fn(u16) -> SpellIconLayers,
 ) -> Vec<EffectRow> {
     let mut rows: Vec<EffectRow> = Vec::new();
-    for e in registry.multiplicative().iter().chain(registry.additive()) {
+    for e in &registry.in_effect() {
         if !e.spell_id_is_resolvable() {
             continue;
         }
@@ -1679,8 +1682,8 @@ mod tests {
 
     #[test]
     fn effect_duration_column_and_type_filter() {
-        // trunc(−0.5) is 0, not negative: only a whole second below zero blanks.
-        assert_eq!(duration_text(-0.5), "0:00");
+        // A·R541: the sign is tested on the double BEFORE truncation — −0.5 is blank.
+        assert_eq!(duration_text(-0.5), "");
         assert_eq!(duration_text(-1.5), "");
         assert_eq!(duration_text(59.9), "0:59");
         assert_eq!(duration_text(3599.0), "59:59");

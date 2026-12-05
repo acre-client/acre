@@ -433,6 +433,33 @@ impl EnchantmentRegistry {
     /// The `_start_time` comparison uses the **wire** value, which is legitimate
     /// because both sides were rebased by the same `Timer::cur_time`: adding a
     /// constant to both sides of a `>` changes nothing.
+    /// `CEnchantmentRegistry::GetEnchantmentsInEffect` (`ui/panels.md` §6.15 "The row set",
+    /// `net/messages-inbound.md` §3.11.6.5, A·R541): `_mult_list` then `_add_list`, each head
+    /// to tail (never the cooldowns, never vitae), every entry duelled into ONE shared list
+    /// keyed on `_spell_category` — the incumbent wins iff its `_power_level` is greater, or
+    /// equal with a strictly later `_start_time`; otherwise (a full tie included) it is
+    /// removed and the candidate appended at the tail. Caster, duration and source list are
+    /// never read. The effects panel's rows are these survivors.
+    pub fn in_effect(&self) -> Vec<Enchantment> {
+        let mut out: Vec<Enchantment> = Vec::new();
+        for candidate in self.mult.iter().chain(&self.add) {
+            match out.iter().position(|w| w.category == candidate.category) {
+                None => out.push(*candidate),
+                Some(i) => {
+                    let incumbent = out[i];
+                    let incumbent_wins = incumbent.power_level > candidate.power_level
+                        || (incumbent.power_level == candidate.power_level
+                            && incumbent.start_time > candidate.start_time);
+                    if !incumbent_wins {
+                        out.remove(i);
+                        out.push(*candidate);
+                    }
+                }
+            }
+        }
+        out
+    }
+
     pub fn effective(&self, slot: Slot) -> Vec<Enchantment> {
         let Some(list) = self.list(slot) else {
             // Vitae is one record; there is nothing to duel.
