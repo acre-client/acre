@@ -1840,10 +1840,13 @@ pub fn show_item_level_info(b: &mut Body, p: &AppraisalProfile) {
 
 /// 16 — `Appraisal_ShowActivationRequirements`. sep=para.
 ///
-/// The `Int 109` / `Int 110` / heritage clauses are determined; the three
-/// `%s: %d` clauses that name a skill, an attribute and a secondary attribute
-/// go through the same unspecified requirement-kind enum as row 13 and are the
-/// same RE gap.
+/// `types/appraisal.md` §3.13.1 row 16 (CONFIRMED, §6.5 `[A7]`): no kind field — six
+/// fixed sources joined with `, `: `Arcane Lore: %d` (`Int 109`), `Allegiance Rank: %d`
+/// (`Int 110`), the heritage name (`Int 188`), then up to three `%s: %d` clauses — skill
+/// (`Int 115` value, `Int 176` id), attribute (`Int 258` value, `Int 257` id), secondary
+/// attribute (`Int 260` value, `Int 259` id) — each requiring BOTH ints, a strictly
+/// positive value, and a name lookup that succeeds (EXA1, 2026-12-05: the skill clause —
+/// "Missile Defense: 273" — was missing).
 pub fn show_activation_requirements(b: &mut Body, p: &AppraisalProfile, env: &dyn Env) {
     let mut parts: Vec<String> = Vec::new();
     if let Some(v) = int(&p.props, 109) {
@@ -1854,6 +1857,29 @@ pub fn show_activation_requirements(b: &mut Body, p: &AppraisalProfile, env: &dy
     }
     if let Some(h) = int(&p.props, 188).and_then(|id| env.heritage_name(id as u32)) {
         parts.push(h);
+    }
+    // The three `%s: %d` clauses, each only with both of its ints, a positive value and a
+    // name that resolves.
+    if let (Some(v), Some(id)) = (int(&p.props, 115), int(&p.props, 176)) {
+        if v > 0 {
+            if let Some(name) = env.skill_name(id as u32) {
+                parts.push(format!("{name}: {v}"));
+            }
+        }
+    }
+    if let (Some(v), Some(id)) = (int(&p.props, 258), int(&p.props, 257)) {
+        if v > 0 {
+            if let Some(name) = attribute_name(id) {
+                parts.push(format!("{name}: {v}"));
+            }
+        }
+    }
+    if let (Some(v), Some(id)) = (int(&p.props, 260), int(&p.props, 259)) {
+        if v > 0 {
+            if let Some(name) = secondary_attribute_name(id) {
+                parts.push(format!("{name}: {v}"));
+            }
+        }
     }
     if !parts.is_empty() {
         b.para(&format!("Activation requires {}.", parts.join(", ")));
@@ -2078,35 +2104,66 @@ pub fn show_rare_info(b: &mut Body, p: &AppraisalProfile) {
     }
 }
 
-/// 26 — `Appraisal_ShowMagicInfo`.
+/// 26 — `Appraisal_ShowMagicInfo`, `types/appraisal.md` §3.13.1 row 26 and its paragraph
+/// (A·R539, EXA1). Each spell-list word is a `0x80000000` flag over a 31-bit id: unflagged →
+/// the `Spell Descriptions:` block, flagged (an active enchantment) → the `Enchantments:\n`
+/// block; names and descriptions are asked with the flag removed. The stat lines come FIRST
+/// and only when an unflagged id exists, each skipped when its property is absent.
 pub fn show_magic_info(b: &mut Body, p: &AppraisalProfile, env: &dyn Env) {
-    if let Some(spells) = &p.spells {
-        if p.success == 0 {
-            b.para("Spells: unknown.");
-        } else if !spells.is_empty() {
-            b.para("Spell Descriptions:");
-            for s in spells {
-                let name = env.spell_name(*s).unwrap_or_default();
-                let desc = env.spell_description(*s).unwrap_or_default();
-                b.add(&format!("\n~ {name}: {desc}"), colour::NONE, LINE);
-            }
+    const FLAG: u32 = 0x8000_0000;
+    let Some(spells) = &p.spells else {
+        return;
+    };
+    if p.success == 0 {
+        b.para("Spells: unknown.");
+        return;
+    }
+    if spells.is_empty() {
+        return;
+    }
+    // One pass builds the two strings; nothing is printed yet.
+    let mut descriptions = String::from("Spell Descriptions:");
+    let mut enchantments = String::from("Enchantments:\n");
+    let (mut plain_seen, mut flagged_seen) = (false, false);
+    for word in spells {
+        let id = *word & !FLAG;
+        let entry = format!(
+            "\n~ {}: {}",
+            env.spell_name(id).unwrap_or_default(),
+            env.spell_description(id).unwrap_or_default()
+        );
+        if *word & FLAG != 0 {
+            enchantments.push_str(&entry);
+            flagged_seen = true;
+        } else {
+            descriptions.push_str(&entry);
+            plain_seen = true;
         }
     }
-    if let Some(v) = int(&p.props, 106) {
-        b.line(&format!("Spellcraft: {v}."));
+    if plain_seen {
+        if let Some(v) = int(&p.props, 106) {
+            b.line(&format!("Spellcraft: {v}."));
+        }
+        if let (Some(cur), Some(max)) = (int(&p.props, 107), int(&p.props, 108)) {
+            b.line(&format!("Mana: {cur} / {max}."));
+        }
+        if let Some(rate) = float(&p.props, 5) {
+            // trunc(abs(1.0 / Float 5) + 0.5); the division is unguarded in retail.
+            let n = ((1.0 / rate).abs() + 0.5).trunc() as i64;
+            b.line(&format!("Mana Cost: 1 point per {n} seconds."));
+        } else if let Some(cost) = int(&p.props, 117) {
+            if cost > 0 {
+                b.para(&format!(
+                    "Mana Cost: {cost}.\n(Can be reduced by the Mana Conversion skill)"
+                ));
+            } else {
+                b.para(&format!("Mana Cost: {cost}."));
+            }
+        }
+        b.para(&descriptions);
     }
-    if let (Some(cur), Some(max)) = (int(&p.props, 107), int(&p.props, 108)) {
-        b.line(&format!("Mana: {cur} / {max}."));
-    }
-    if let Some(rate) = float(&p.props, 5).filter(|r| *r > 0.0) {
-        b.line(&format!(
-            "Mana Cost: 1 point per {} seconds.",
-            (1.0 / rate) as i64
-        ));
-    } else if let Some(cost) = int(&p.props, 117) {
-        b.line(&format!(
-            "Mana Cost: {cost}.\n(Can be reduced by the Mana Conversion skill)"
-        ));
+    if flagged_seen {
+        b.para(&enchantments);
     }
 }
 

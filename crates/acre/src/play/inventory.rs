@@ -1206,6 +1206,13 @@ impl App {
         if container != 0 && self.session.vendor_model().vendor() == Some(container) {
             flags |= bind::drop::flags::IS_VENDOR;
         }
+        // `panels.md` §6.6.6 item 7 (A·R539, EXA1): `PrepareDragIcon` copies the LIST's own
+        // vendor byte, and the Selling list `0x100000CE` has `IsVendor` 1 — so a row dragged
+        // out of the sale is a vendor alias every target refuses, the 3-D view included. The
+        // item stays in the pack (it was dropping on the ground).
+        if list == panels::vendor::SELL_LIST {
+            flags |= bind::drop::flags::IS_VENDOR;
+        }
         // `panels.md` §6.34.2: a salvage row dragged anywhere carries `DROPITEM_IS_SALVAGE`,
         // an alias every real target refuses (§6.20.1).
         if list == panels::salvage::LIST {
