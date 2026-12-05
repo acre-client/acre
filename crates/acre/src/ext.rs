@@ -134,6 +134,12 @@ pub enum Action {
     /// stack onto another does. Refused by the resolver's own tests (not the same kind, a full
     /// destination, an item action already in flight).
     MergeStack { from: u32, to: u32 },
+    /// Item EXT15: `App::wield_item` — an item BY ID wielded through the inventory's own
+    /// `AutoWield(item, side, quiet_gate = 0, allow_swap = 1, prefer_other_side = 0)`
+    /// (`world/inventory.md` §3.14.5), exactly the paperdoll drop on a named cell: `offhand`
+    /// false = the right (main) hand, true = the left, which is the shield slot a dual wielder's
+    /// second weapon takes (§3.14.5's dual-wield coverage). One item action in flight at a time.
+    Wield { item: u32, offhand: bool },
     /// Item EXT6: `App::move_item` — an item BY ID into a container on the inventory's own
     /// resolvers: `container` 0 or the player = `PlaceInBackpack` (the pickup, the pack the
     /// option names), else `AttemptToPlaceInContainer(item, player, container, merge, placement)`

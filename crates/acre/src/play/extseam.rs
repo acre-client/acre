@@ -106,6 +106,11 @@ impl App {
                     return Err("the merge was refused or nothing was sent");
                 }
             }
+            Action::Wield { item, offhand } => {
+                if !self.wield_item(*item, *offhand) {
+                    return Err("the wield was refused or nothing was sent");
+                }
+            }
             Action::Examine(object) => self.examine_object(*object),
             Action::VendorBuy(object) => {
                 if !self.vendor_buy_single(*object) {

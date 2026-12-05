@@ -2980,6 +2980,24 @@ impl App {
         sent.is_some()
     }
 
+    /// Item EXT15: a host's wield by id into a named side — `AutoWield(item, side, 0, 1, 0)`
+    /// through [`App::run_drop_plan`] on a synthetic drag, the paperdoll drop's own call
+    /// (§3.14.5's caller table: `prefer_other_side = 0`, the named cell means that cell).
+    /// `offhand` picks the left side (the shield slot). `true` = sent.
+    pub fn wield_item(&mut self, item: u32, offhand: bool) -> bool {
+        let side = if offhand {
+            ac_inventory::place::Side::Left
+        } else {
+            ac_inventory::place::Side::Right
+        };
+        let drag = ItemDrag::synthetic(item);
+        let sent = self.run_drop_plan(
+            move |ctx| ac_inventory::place::auto_wield(ctx, item, side, true, false),
+            &drag,
+        );
+        sent.is_some()
+    }
+
     /// Item EXT7: a host's stack merge — `AttemptMerge(from, into, quiet = false)` through
     /// [`App::run_drop_plan`] on a synthetic drag, exactly the drop of `from` onto `into`
     /// (§3.14.4: the whole source clamped to the destination's headroom). `true` = sent.
