@@ -716,6 +716,8 @@ pub struct AppraiseEnv<'a> {
     /// needs the session mutably) only where §3.15.11 asks it: `Float 167` and `Int 280`
     /// both present.
     pub cooldown: Option<(i32, f64)>,
+    /// The `0x27000000` MaterialType names (`_` → space), row 27's material word and gems.
+    pub material_names: &'a std::collections::HashMap<u32, String>,
 }
 
 impl Env for AppraiseEnv<'_> {
@@ -731,6 +733,9 @@ impl Env for AppraiseEnv<'_> {
     /// §3.15.10: the three in-code overrides are applied **before** the mapper
     /// is opened, so they answer even where the DAT has no row — and 12 keeps
     /// the DAT's own `Olthoi`, which is why 12 and 13 both display as `Olthoi`.
+    fn material_name(&self, id: u32) -> Option<String> {
+        self.material_names.get(&id).cloned()
+    }
     fn heritage_name(&self, id: u32) -> Option<String> {
         if let Some(over) = appraise::heritage_override(id) {
             return Some(over.to_string());

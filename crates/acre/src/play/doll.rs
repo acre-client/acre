@@ -2058,6 +2058,7 @@ impl App {
         // rides in the hook profile and the caller below prefers it.
         let capacity = |v: u8| (v > 0).then_some(i32::from(v));
         AppraiseEnv {
+            material_names: &self.ui.material_names,
             tables: &self.tables,
             spells: &self.spell_table,
             heritage: self.ui.heritage.as_ref(),

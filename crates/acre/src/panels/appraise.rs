@@ -155,6 +155,11 @@ pub trait Env {
     fn heritage_name(&self, _id: u32) -> Option<String> {
         None
     }
+    /// `AppraisalSystem::InqMaterialName` (`world/inventory.md` GetObjectName step 3): the
+    /// `0x27000000` MaterialType table, `_` → space. Row 27's material word and gem names.
+    fn material_name(&self, _id: u32) -> Option<String> {
+        None
+    }
     /// A creature-type display name —
     /// `AppraisalSystem::InqCreatureDisplayName` (§3.15.10): `EnumMapper
     /// 0x2200000E`'s 102 identifier-shaped rows with **every `_` replaced by a
@@ -1742,13 +1747,13 @@ pub const WIELD_TRIPLES: [(u32, u32, u32); 4] = [
 pub fn show_wield_requirements(b: &mut Body, p: &AppraisalProfile, env: &dyn Env) {
     if boolean(&p.props, 85) == Some(true) {
         let who = string(&p.props, 25).unwrap_or_else(|| "the original owner".into());
-        b.para(&format!("Wield requires {who}"));
+        b.line(&format!("Wield requires {who}"));
     }
     if int(&p.props, 26).is_some_and(|v| v != 0) {
-        b.para("Use requires Throne of Destiny.");
+        b.line("Use requires Throne of Destiny.");
     }
     if let Some(h) = int(&p.props, 324).and_then(|id| env.heritage_name(id as u32)) {
-        b.para(&format!("Wield requires {h}"));
+        b.line(&format!("Wield requires {h}"));
     }
     for (i, (kind_id, prop_id, value_id)) in WIELD_TRIPLES.into_iter().enumerate() {
         let (Some(kind), Some(prop), Some(value)) = (
@@ -1783,7 +1788,7 @@ pub fn show_wield_requirements(b: &mut Body, p: &AppraisalProfile, env: &dyn Env
             RequirementSentence::NounType => format!("Wield requires {noun} type"),
             RequirementSentence::NounRace => format!("Wield requires {noun} race"),
         };
-        b.para(&line);
+        b.line(&line);
     }
 }
 
@@ -1848,14 +1853,21 @@ pub fn show_item_level_info(b: &mut Body, p: &AppraisalProfile) {
 /// positive value, and a name lookup that succeeds (EXA1, 2026-12-05: the skill clause —
 /// "Missile Defense: 273" — was missing).
 pub fn show_activation_requirements(b: &mut Body, p: &AppraisalProfile, env: &dyn Env) {
+    // A·R540: nothing at all when the appraisal failed.
+    if p.success == 0 {
+        return;
+    }
     let mut parts: Vec<String> = Vec::new();
-    if let Some(v) = int(&p.props, 109) {
+    if let Some(v) = int(&p.props, 109).filter(|v| *v > 0) {
         parts.push(format!("Arcane Lore: {v}"));
     }
-    if let Some(v) = int(&p.props, 110) {
+    if let Some(v) = int(&p.props, 110).filter(|v| *v > 0) {
         parts.push(format!("Allegiance Rank: {v}"));
     }
-    if let Some(h) = int(&p.props, 188).and_then(|id| env.heritage_name(id as u32)) {
+    if let Some(h) = int(&p.props, 188)
+        .filter(|id| *id != 0)
+        .and_then(|id| env.heritage_name(id as u32))
+    {
         parts.push(h);
     }
     // The three `%s: %d` clauses, each only with both of its ints, a positive value and a
@@ -1881,12 +1893,14 @@ pub fn show_activation_requirements(b: &mut Body, p: &AppraisalProfile, env: &dy
             }
         }
     }
+    // A·R540: the literal and the `, ` join and NOTHING after the last clause (no
+    // period), sep LINE — directly under the wield line.
     if !parts.is_empty() {
-        b.para(&format!("Activation requires {}.", parts.join(", ")));
+        b.line(&format!("Activation requires {}", parts.join(", ")));
     }
     if boolean(&p.props, 94) == Some(true) {
         let who = string(&p.props, 25).unwrap_or_else(|| "the original owner".into());
-        b.para(&format!("This item can only be activated by {who}."));
+        b.line(&format!("This item can only be activated by {who}."));
     }
 }
 
@@ -2020,10 +2034,10 @@ pub fn show_lock_appraise_info(b: &mut Body, p: &AppraisalProfile) {
                 return;
             }
             match int(&p.props, 38) {
-                None => b.line("You can't tell how hard the lock is to pick."),
+                None => b.para("You can't tell how hard the lock is to pick."),
                 Some(resistance) => {
                     if let Some(adj) = int(&p.props, 173).and_then(lockpick_adjective) {
-                        b.line(&format!(
+                        b.para(&format!(
                             "The lock looks {adj} to pick (Resistance {resistance})."
                         ));
                     }
@@ -2171,21 +2185,57 @@ pub fn show_magic_info(b: &mut Body, p: &AppraisalProfile, env: &dyn Env) {
 /// portal restrictions, and §3.14.2's one string-table line.
 pub fn show_description(b: &mut Body, p: &AppraisalProfile, env: &dyn Env) {
     // The expiry line.
+    // Row 27's every call is sep LINE (A·R540's census).
     if int(&p.props, 267).is_some_and(|v| v <= 0) {
-        b.para("This item is in the act of disintegrating.");
+        b.line("This item is in the act of disintegrating.");
     } else if let Some(secs) = int(&p.props, 267) {
-        b.para(&format!("This item expires in {}", expiry(i64::from(secs))));
+        b.line(&format!("This item expires in {}", expiry(i64::from(secs))));
     }
 
-    // The long description: the item's own prose, trimmed and blank-collapsed.
-    if let Some(desc) = string(&p.props, 16) {
-        let trimmed = collapse_blanks(&desc);
-        if !trimmed.is_empty() {
-            b.para(&trimmed);
+    // The description block (`types/appraisal.md` §3.13.1 row 27, A·R540): `String 16`
+    // present → base = `String 52` if present, else `String 16`, decorated when `Int 172`
+    // is present; absent → `String 15` verbatim (never decorated). Either way one blank
+    // line above it. Presence only: an empty string still appends.
+    if let Some(s16) = string(&p.props, 16) {
+        let mut base = string(&p.props, 52).unwrap_or(s16);
+        let mut prefix = String::new();
+        let mut suffix = String::new();
+        if let Some(d) = int(&p.props, 172) {
+            if d & 1 != 0 {
+                if let Some(w) = int(&p.props, 105) {
+                    prefix.push_str(&workmanship_adjective(w));
+                    prefix.push(' ');
+                }
+            }
+            // No bit of `Int 172` gates the material (the binary tests none).
+            if let Some(m) = int(&p.props, 131).filter(|m| *m > 0) {
+                let name = env.material_name(m as u32).unwrap_or_default();
+                prefix.push_str(&name);
+                prefix.push(' ');
+                if !name.is_empty() && base.contains(&name) {
+                    base = base.replace(&name, "").trim().to_string();
+                }
+            }
+            if d & 4 != 0 {
+                if let (Some(count), Some(gem)) = (int(&p.props, 177), int(&p.props, 178)) {
+                    let name = env.material_name(gem as u32).unwrap_or_default();
+                    let gems = if count == 1 {
+                        name
+                    } else {
+                        pluralized_gem_name(gem, &name)
+                    };
+                    suffix = format!(", set with {count} {gems}");
+                }
+            }
         }
+        b.line("");
+        b.line(&format!("{prefix}{base}{suffix}"));
+    } else if let Some(s15) = string(&p.props, 15) {
+        b.line("");
+        b.line(&s15);
     }
 
-    // The portal restrictions, then `String 15` verbatim.
+    // The portal restrictions (`String 15` is read only on the arm above, A·R540).
     for (id, line) in [
         (111u32, "Player Killers may not use this portal.\n"),
         (0, ""),
@@ -2201,15 +2251,23 @@ pub fn show_description(b: &mut Body, p: &AppraisalProfile, env: &dyn Env) {
             let _ = line;
         }
     }
-    if let Some(s) = string(&p.props, 15) {
-        b.para(&s);
-    }
-
     // §3.14.2: the panel's ONLY string-table line.
     if let Some(v) = int64(&p.props, 3) {
         if let Some(line) = env.augmentation_cost_line(v) {
             b.add(&line, colour::NONE, LINE);
         }
+    }
+}
+
+/// `InqPluralizedGemName` (§3.13.1 row 27, A·R540): 38 → `Rubies`; 11, 24, 27, 29, 32, 36,
+/// 37, 40, 45, 46 → `pieces of <name>`; 26 and 49 → name + `es`; 28 → the name; else + `s`.
+fn pluralized_gem_name(id: i32, name: &str) -> String {
+    match id {
+        38 => "Rubies".into(),
+        11 | 24 | 27 | 29 | 32 | 36 | 37 | 40 | 45 | 46 => format!("pieces of {name}"),
+        26 | 49 => format!("{name}es"),
+        28 => name.to_string(),
+        _ => format!("{name}s"),
     }
 }
 
@@ -2232,25 +2290,6 @@ fn expiry(seconds: i64) -> String {
     }
     out.push_str(&format!("{rest} seconds."));
     out
-}
-
-/// The long description is "trimmed and blank-collapsed" (§3.13.1 row 27).
-fn collapse_blanks(s: &str) -> String {
-    let mut out: Vec<&str> = Vec::new();
-    for line in s.lines() {
-        let t = line.trim_end();
-        if t.is_empty() && out.last().is_some_and(|l: &&str| l.is_empty()) {
-            continue;
-        }
-        out.push(t);
-    }
-    while out.last().is_some_and(|l| l.is_empty()) {
-        out.pop();
-    }
-    while out.first().is_some_and(|l| l.is_empty()) {
-        out.remove(0);
-    }
-    out.join("\n")
 }
 
 #[cfg(test)]
@@ -2778,7 +2817,7 @@ mod tests {
         // "Wield requires Aluvian" and print no ToD line at all.
         assert_eq!(
             b.text(),
-            "Use requires Throne of Destiny.\n\nWield requires Gharu'ndim"
+            "Use requires Throne of Destiny.\nWield requires Gharu'ndim"
         );
     }
 
@@ -2825,12 +2864,12 @@ mod tests {
         // line, which is the correction A·R24 made to the A13 reading.
         assert_eq!(
             locked(&[]),
-            "Locked\nYou can't tell how hard the lock is to pick."
+            "Locked\n\nYou can't tell how hard the lock is to pick."
         );
         // Resistance and a bandable percent.
         assert_eq!(
             locked(&[(38, 400), (173, 60)]),
-            "Locked\nThe lock looks challenging to pick (Resistance 400)."
+            "Locked\n\nThe lock looks challenging to pick (Resistance 400)."
         );
         // Resistance but a NEGATIVE percent: nothing further, and in
         // particular NOT the "can't tell" line.
@@ -3009,9 +3048,10 @@ mod tests {
     }
 
     /// §4.5's CP-1252 prose reaches the body intact (the long description is
-    /// the commonest string on the wire).
+    /// the commonest string on the wire), and verbatim: A·R540 found no collapse of blank
+    /// lines in row 27's body (the old "blank-collapsed" has no counterpart).
     #[test]
-    fn the_long_description_is_cp1252_and_blank_collapsed() {
+    fn the_long_description_is_cp1252_and_verbatim() {
         let mut p = AppraisalProfile::default();
         p.props.strings.insert(
             16,
@@ -3019,7 +3059,7 @@ mod tests {
         );
         let mut b = Body::new();
         show_description(&mut b, &p, &NoEnv);
-        assert_eq!(b.text(), "a\u{2019}b\n\nc");
+        assert_eq!(b.text(), "a\u{2019}b\n\n\nc");
     }
 
     /// A weapon `Env`: the two questions row 6 asks about the ITEM
