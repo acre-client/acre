@@ -69,6 +69,7 @@ pub mod keynames;
 pub mod layoutfile;
 pub mod locallang;
 pub mod magic;
+pub mod markers;
 pub mod motions;
 pub mod movement;
 pub mod movie;

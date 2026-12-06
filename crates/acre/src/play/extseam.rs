@@ -145,6 +145,10 @@ impl App {
                     return Err("no vendor open, or the item is not ours to sell");
                 }
             }
+            Action::SetMarkers { lines, points } => {
+                self.markers.lines.clone_from(lines);
+                self.markers.points.clone_from(points);
+            }
             Action::GroundPanelHide => self.ground_panel_hide(),
             Action::Chat { text, window } => self.on_chat_command(text, *window),
             Action::KeepAwake => self.last_input_event = self.now(),

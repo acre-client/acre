@@ -356,6 +356,12 @@ pub const ACRE: &[Switch] = &[
         "<Key=v;...>: acre: the offline replay's render preferences (a sidecar's).",
     ),
     sw(
+        "world-shot-markers",
+        None,
+        Kind::Required,
+        "<L ...;P ...>: acre: host markers drawn into the offline replay (item EXT19).",
+    ),
+    sw(
         "world-shot-orbit",
         None,
         Kind::Required,

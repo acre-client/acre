@@ -23,6 +23,7 @@
 //! acre --world-shot DIR --world-shot-at LOC [--world-shot-eye LOC]
 //!           [--world-shot-viewport X,Y,W,H] [--world-shot-clock SECONDS]
 //!           [--world-shot-prefs "Key=v;..."] [--size WxH] [--debug-line]
+//!           [--world-shot-markers "L 0xCELL x y z 0xCELL x y z R G B A W [ARROW_M];P ..."]
 //!                                   # offline: no login (a screenshot sidecar's line)
 //! acre --version                    # `acre <semver> (<sha>[+dirty])`, exit 0 (item PUB3)
 //! ```
@@ -188,6 +189,7 @@ fn parse_args() -> Result<Args, String> {
         trace_steps: false,
         world_shot_at: None,
         world_shot_eye: None,
+        world_shot_markers: None,
         world_shot_viewport: None,
         world_shot_clock: None,
         console_log: Default::default(),
@@ -310,6 +312,7 @@ fn acre_switch(
         }
         "world-shot-at" => a.world_shot_at = Some(val.to_string()),
         "world-shot-eye" => a.world_shot_eye = Some(val.to_string()),
+        "world-shot-markers" => a.world_shot_markers = Some(val.to_string()),
         // Item SD2 (BACKLOG #456): a sidecar's render preferences, into the store the
         // offline replay's `render_preferences` reads (it reads no user file).
         "world-shot-prefs" => a.preferences.load_render_line(val),

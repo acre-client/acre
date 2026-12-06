@@ -114,9 +114,32 @@ pub fn offline_world_shot(args: &crate::play::app::Args) -> Result<(), String> {
         render.texture_prefs(),
     )?;
     world.prepare_atmosphere(&device, &queue, &mut dats, &f.scene, &f.plan)?;
-    let px = world
-        .capture(&device, &queue, &f.plan, w, h)
-        .map_err(|e| format!("world-shot (offline): {e}"))?;
+    // Item EXT19: `--world-shot-markers`, through the live frame's own marker pass.
+    let markers = args
+        .world_shot_markers
+        .as_deref()
+        .map(crate::markers::parse_spec)
+        .transpose()?
+        .filter(|m| !m.is_empty());
+    let px = match &markers {
+        None => world.capture(&device, &queue, &f.plan, w, h),
+        Some(m) => {
+            let verts = crate::markers::build(&crate::markers::MarkerView::of(&f.plan), (w, h), m);
+            println!(
+                "world-shot (offline): {} marker line(s), {} point(s), {} vertices",
+                m.lines.len(),
+                m.points.len(),
+                verts.len()
+            );
+            let mut pass = crate::markers::MarkerPass::new(&device, HEADLESS_FORMAT);
+            world
+                .capture_with_depth_then(&device, &queue, &f.plan, w, h, false, |enc, view| {
+                    pass.record(&device, &queue, enc, view, f.plan.base, (w, h), &verts);
+                })
+                .map(|(px, _)| px)
+        }
+    }
+    .map_err(|e| format!("world-shot (offline): {e}"))?;
     let write = |name: &str, bytes: &[u8]| {
         let p = dir.join(name);
         std::fs::write(&p, bytes).map_err(|e| format!("{}: {e}", p.display()))?;

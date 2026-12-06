@@ -372,6 +372,9 @@ pub struct Args {
     /// `--world-shot-eye LOC`: the drawn eye a sidecar recorded, placed as-is.
     /// Absent, the default chase camera is swept behind the body.
     pub world_shot_eye: Option<String>,
+    /// Item EXT19: `--world-shot-markers SPEC` — host markers drawn into the offline shot
+    /// (`crate::markers::parse_spec`).
+    pub world_shot_markers: Option<String>,
     /// `--world-shot-viewport X,Y,W,H`: the game viewport the frame was planned in.
     pub world_shot_viewport: Option<(i32, i32, i32, i32)>,
     /// `--world-shot-clock SECONDS`: the `Timer::cur_time` a sidecar recorded, so
@@ -983,6 +986,8 @@ pub struct Gfx {
     /// Item LNXWIN2 (off Windows; always `None` on Windows): the windowed client size the last
     /// presentation change asked for, until a `Resized` confirms it.
     pub pending_client: Option<crate::play::resolution::PendingClient>,
+    /// Item EXT19: the host markers' pass, made the first frame a marker is drawn.
+    pub markers: Option<crate::markers::MarkerPass>,
 }
 
 // -------------------------------------------------------------------------------------
@@ -1211,6 +1216,9 @@ pub struct App {
     /// applied while the player types (the chat box takes the keyboard, not the host's keys;
     /// the owner: VTank kept walking with the chat open).
     pub host_keys: [bool; 3],
+    /// Item EXT19: the host's world markers (`Action::SetMarkers`), drawn over the 3-D view
+    /// each frame by `crate::markers`. Empty for a player: nothing is drawn.
+    pub markers: crate::markers::Markers,
     /// `panels.md` §5.4.6 (A·R47 — board defect 51a): which chat window's
     /// entry is open while [`App::typing`] is set.
     ///
@@ -2989,6 +2997,7 @@ impl App {
             overlay: carry.overlay,
             ui,
             pending_client: carry.pending_client,
+            markers: None,
         });
         // Item LNXRES2 (off Windows only; a no-op on Windows): the Resolution list from the
         // window's monitor, now that there is a window — or at the first `Resized` if it
@@ -3958,6 +3967,32 @@ impl App {
             }
             self.stages.mark("records");
         }
+        // Item EXT19: the host's world markers, over the world and under the HUD — only on a
+        // drawn world frame (no plan in portal space) and only when a host has set any.
+        if let Some(plan) = plan.as_ref().filter(|_| !self.markers.is_empty()) {
+            if let Some(g) = &mut self.gfx {
+                let target = (g.config.width, g.config.height);
+                let verts = crate::markers::build(
+                    &crate::markers::MarkerView::of(plan),
+                    target,
+                    &self.markers,
+                );
+                let format = Overlay::target_format(g.config.format);
+                let device = &g.device;
+                let pass = g
+                    .markers
+                    .get_or_insert_with(|| crate::markers::MarkerPass::new(device, format));
+                pass.record(
+                    &g.device,
+                    &g.queue,
+                    &mut encoder,
+                    &view,
+                    plan.base,
+                    target,
+                    &verts,
+                );
+            }
+        }
         let Some(g) = &self.gfx else { return };
         // The UI's objects in walk order, the Viewport holes' scenes drawn in place (item DV1).
         crate::play::doll::record_ui_frame(
@@ -4695,6 +4730,7 @@ pub fn build_app(
         last_keys: None,
         typing: false,
         host_keys: [false; 3],
+        markers: crate::markers::Markers::default(),
         chat_window: MAIN_CHAT_WINDOW_ID,
         draft: String::new(),
         chat: crate::play::chat::ChatState::new(use_turbine_chat),

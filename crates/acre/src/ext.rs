@@ -186,6 +186,14 @@ pub enum Action {
     /// `fps` instead of retail's ~100 ms pad (`render/pipeline.md` §3.10.1.1); `None` restores
     /// retail's pad. The active window's pacing is never changed.
     BackgroundPace { fps: Option<u32> },
+    /// Item EXT19: the host's world markers — lines and points in world space drawn over the
+    /// 3-D view after the world and before the HUD, every frame (`crate::markers`). A FULL
+    /// replacement each time it is sent; both lists empty clears them. Not retail (VTank's
+    /// route line); nothing draws while none are set.
+    SetMarkers {
+        lines: Vec<MarkerLine>,
+        points: Vec<MarkerPoint>,
+    },
     /// `App::ground_panel_hide` — closes the open container's panel.
     GroundPanelHide,
     /// `App::on_chat_command` — the chat box's own path: a slash command or a said line.
@@ -296,4 +304,32 @@ impl MoveKey {
             MoveKey::WalkMode => "MovementWalkMode",
         }
     }
+}
+
+/// Item EXT19: a point in the world as the client holds one — the cell and the cell's
+/// block-local origin (`Position`'s `objcell` + `frame.origin`), metres.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MarkerPos {
+    pub objcell: u32,
+    pub origin: [f32; 3],
+}
+
+/// Item EXT19: a world-space line from `from` to `to`, drawn `width` px wide (antialiased)
+/// in `rgba` (straight alpha, 0..=255). `arrows`: chevrons every that many metres along the
+/// segment, pointing from `from` toward `to` (`None` = a plain line).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MarkerLine {
+    pub from: MarkerPos,
+    pub to: MarkerPos,
+    pub rgba: [u8; 4],
+    pub width: f32,
+    pub arrows: Option<f32>,
+}
+
+/// Item EXT19: a world-space point drawn as a round dot `size` px across in `rgba`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MarkerPoint {
+    pub at: MarkerPos,
+    pub rgba: [u8; 4],
+    pub size: f32,
 }
