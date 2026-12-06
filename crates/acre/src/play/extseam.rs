@@ -86,6 +86,18 @@ impl App {
                     crate::ext::MoveKey::TurnRight => self.host_keys[2] = *down,
                     _ => {}
                 }
+                // Item EXT9KEYS: a mouse turn owns the turn slot while it runs (render/camera.md
+                // §3.5 arm 3; `MoveKeys::apply_to`), and only `StopDrift` clears it — which never
+                // comes while the window is unfocused or hidden. A stale one turned the body
+                // clockwise at the mouse-turn speed whatever turn key the host held, and made
+                // Forward a sidestep (the owner's hive route, 2026-12-05). A host's key press
+                // takes the slot back: the stale mouse turn is dropped. The player's own mouse
+                // path is unchanged.
+                if *down && self.keys.mouse_turn.take().is_some() {
+                    self.log(
+                        "ext: a stale mouse turn dropped by the host's movement key (EXT9KEYS)",
+                    );
+                }
                 self.movement_action(id, *down);
             }
             Action::MoveToPosition {
