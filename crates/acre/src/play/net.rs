@@ -2069,9 +2069,23 @@ impl App {
                 {
                     use ac_proto::answers::ItemAnswer as A;
                     match answer.as_ref() {
-                        A::ViewContents { contents, .. } => {
+                        A::ViewContents {
+                            container,
+                            contents,
+                        } => {
                             let ids: Vec<u32> = contents.items.iter().map(|c| c.iid).collect();
                             self.view_contents_unqueue(&ids);
+                            // A diagnostic, once per new filing (process-wide is enough: one
+                            // session per process).
+                            static SEEN: std::sync::atomic::AtomicU32 =
+                                std::sync::atomic::AtomicU32::new(0);
+                            let n = self.session.inventory().contents_on_stand_in();
+                            if SEEN.swap(n, std::sync::atomic::Ordering::Relaxed) != n {
+                                self.log(&format!(
+                                    "inventory: 0x0196 contents of {container:#x} ({} items) arrived before its create; filed on the stand-in (#{n})",
+                                    ids.len()
+                                ));
+                            }
                         }
                         A::ServerSaysContainId {
                             item, container, ..

@@ -299,6 +299,8 @@ pub struct InventoryModel {
     /// how often a later `0x0196 ViewContents` replaced them.
     login_contents_filed: u32,
     player_view_contents: u32,
+    /// `0x0196` lists filed on a null-weenie stand-in (diagnostic).
+    contents_on_stand_in: u32,
     /// Every filing that took §3.11.1's **place = 0 fallback** on the descriptor
     /// path — `{item, container, as_container}`. See
     /// [`InventoryModel::invented_placements`].
@@ -444,6 +446,7 @@ impl InventoryModel {
             setups: HashMap::new(),
             login_contents_filed: 0,
             player_view_contents: 0,
+            contents_on_stand_in: 0,
             invented_placements: Vec::new(),
             clamped_placements: Vec::new(),
             split: None,
@@ -1947,8 +1950,14 @@ impl InventoryModel {
                 container,
                 contents,
             } => {
+                // `ACCObjectMaint::ViewObjectContents` is the one body the login blob and
+                // `0x0196` share (§3.11.1 writer 1, messages-inbound §3.8.3): a container the
+                // client has not been told about yet is filed on its null-weenie stand-in
+                // (§3.10), never dropped. Dropping it lost a side pack's server order when its
+                // contents reached the client before its own `0xF745`: the pack was then
+                // built by creates alone, each to the front — reverse arrival order.
                 if !self.objects.contains_key(container) {
-                    return AnswerOutcome::UnknownObject;
+                    self.contents_on_stand_in += 1;
                 }
                 self.view_object_contents(*container, &contents.items);
                 AnswerOutcome::Applied
@@ -2205,6 +2214,12 @@ impl InventoryModel {
 
     pub fn player_view_contents(&self) -> u32 {
         self.player_view_contents
+    }
+
+    /// How many `0x0196` content lists were filed on a stand-in (the container not yet
+    /// created) this session.
+    pub fn contents_on_stand_in(&self) -> u32 {
+        self.contents_on_stand_in
     }
 
     /// `ACCObjectMaint::ViewObjectContents` (§3.8.3) — **a replacement, not a delta**.
