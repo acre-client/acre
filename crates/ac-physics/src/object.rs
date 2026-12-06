@@ -3209,9 +3209,16 @@ mod tests {
             "{}",
             o.position.origin().y - y1
         );
-        // With no weenie answer the object's own `my_run_rate` is asked.
+        // With no weenie answer the object's own `my_run_rate` is asked — and
+        // that is no longer the seeded 1.0: `movement.md` §3.11.3 (a) 2 (A·R338,
+        // §3.4's writer list) has `apply_interpreted_movement` copy the
+        // interpreted `forward_speed` into `my_run_rate` whenever the interpreted
+        // forward is `RunForward`, so it "holds the LAST run's `forward_speed`" —
+        // the re-apply above ran at 2.647796.
+        assert_eq!(o.interpreted.forward_command, command::RUN_FORWARD);
         o.weenie_run_rate = None;
-        assert_eq!(o.inq_run_rate(), 1.0);
+        assert_eq!(o.inq_run_rate(), o.interpreted.forward_speed);
+        assert!((o.inq_run_rate() - 2.647796).abs() < 1e-6);
     }
 
     #[test]

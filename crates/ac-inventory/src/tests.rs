@@ -431,7 +431,12 @@ fn a_visible_parent_leaves_the_childs_state_alone() {
 
 #[test]
 fn pickup_detaches_and_leaves_the_world_and_touches_nothing_logical() {
-    let mut m = player_and_sword(7);
+    // The item is created FRESH inside the bag: §3.10's fresh-create path passes
+    // notify = 0, so the descriptor's container applies at once. (A second create at
+    // an equal stamp would be the notify-flagged delta, whose changed placement
+    // triple is held back one round trip by the resend latch.)
+    let mut m = InventoryModel::new(PLAYER);
+    m.apply(&msg(with_instance(at_cell(create(PLAYER), 0x00AB_0100), 7)));
     let bag = 0x5000_0004;
     m.apply(&msg(with_instance(create(bag), 7)));
     let mut item = with_instance(at_cell(create(0x5000_0002), 0x00AB_0100), 7);
@@ -610,7 +615,19 @@ fn an_item_has_exactly_one_home_across_a_move() {
 
     let mut moved = with_instance(create(item), 7);
     moved.weenie = Pwd::new().container(pack_b).0;
+    // §3.10: an equal-stamp create is §3.9's delta — the notify-flagged path. A
+    // placement triple that differs from the stored one, latch clear: `0xF6EA` for
+    // the object's own id, the latch set, the OLD triple written back.
+    m.apply(&msg(moved.clone()));
+    assert_eq!(m.take_force_resends(), vec![item]);
+    assert_eq!(m.get(item).unwrap().weenie.container_id, pack_a);
+    assert_eq!(m.get(pack_a).unwrap().items, vec![item]);
+    assert!(m.get(pack_b).unwrap().items.is_empty());
+    ok(&m);
+    // "The next notify-flagged descriptor for the object clears the latch and
+    // applies fully, answer or not."
     m.apply(&msg(moved));
+    assert!(m.take_force_resends().is_empty());
     assert!(m.get(pack_a).unwrap().items.is_empty(), "left the old list");
     assert_eq!(m.get(pack_b).unwrap().items, vec![item]);
     ok(&m);
@@ -703,7 +720,15 @@ fn a_move_out_of_an_uncreated_container_leaves_its_stand_in() {
     m.apply(&msg(a));
     let mut b = with_instance(create(item), 7);
     b.weenie = Pwd::new().container(q).0;
+    // §3.10's resend latch: the equal-stamp create is the notify-flagged delta, so
+    // the changed triple is first answered with `0xF6EA` and the old placement kept;
+    // the next descriptor clears the latch and applies in full.
+    m.apply(&msg(b.clone()));
+    assert_eq!(m.take_force_resends(), vec![item]);
+    assert_eq!(m.get(item).unwrap().weenie.container_id, p_late);
+    assert!(m.get(q).unwrap().items.is_empty());
     m.apply(&msg(b));
+    assert!(m.take_force_resends().is_empty());
     assert_eq!(m.get(q).unwrap().items, vec![item]);
     m.apply(&msg(with_instance(create(p_late), 7)));
     assert!(m.get(p_late).unwrap().items.is_empty());
@@ -759,12 +784,22 @@ fn a_create_with_an_unknown_physics_parent_is_still_deferred_and_the_stub_is_ask
     m.use_time(65.0);
     assert_eq!(m.stubs_live(), 0);
 
-    // And the good path: the parent's create promotes the stub — replayed child,
-    // nothing ever asked.
+    // And the good path: the parent's create promotes the stub, nothing ever asked.
+    // The blob is the CALLER's (item UQ2, `world/objects.md` §3.8.1: the create
+    // "re-dispatches every blob in arrival order"), so the model alone makes no
+    // child; the re-dispatched create then finds its parent and attaches.
     let mut m = InventoryModel::new(PLAYER);
     m.apply(&msg(with_instance(create(PLAYER), 7)));
-    m.apply(&msg(oc));
+    assert_eq!(m.apply(&msg(oc.clone())), Dispatch::Queued);
+    assert_eq!(m.queued_on(), Some(parent));
     m.apply(&msg(with_instance(create(parent), 7)));
+    assert_eq!(m.stubs_live(), 0);
+    assert!(!m.contains(child), "nothing is replayed inside the model");
+    assert_eq!(
+        m.apply(&msg(oc)),
+        Dispatch::Processed { mutated: true },
+        "the caller's replay of the queued create"
+    );
     assert!(m.is_created(child));
     assert_eq!(m.parent_of(child), Some(parent));
     assert_eq!(m.stubs_live(), 0);

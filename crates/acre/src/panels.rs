@@ -3263,12 +3263,18 @@ mod inventory_tests {
                 drag_over: None,
             },
         };
-        let m = b.meter(backpack::BURDEN_METER).unwrap();
-        format!(
-            "{} {:.3}",
-            b.text(backpack::BURDEN_TEXT).unwrap(),
-            m.current as f32 / m.max as f32
-        )
+        // `ui/framework.md` §3.18.4 (A·R296, item DD1): the burden meter and its text are
+        // WRITTEN by the backpack's `SetLoadLevel` on the `LoadChanged` notice — the binder
+        // no longer answers either (`App::backpack_set_load_level` is the writer, and it
+        // needs an `App`, which no unit test builds).
+        assert!(b.meter(backpack::BURDEN_METER).is_none());
+        assert!(b.text(backpack::BURDEN_TEXT).is_none());
+        // So this helper applies §3.18.4's row itself — "meter `0x100001D9` `0x69` =
+        // clamp(load / 3, 0, 1); text `0x100001D8` = floor(clamped · 300) %" — to the
+        // production `burden_load` / `LOAD_LIMIT` (`world/inventory.md` §3.13). It checks
+        // the load and the spec's arithmetic, NOT the App's write.
+        let clamped = (burden_load(capacity, encumbrance) / LOAD_LIMIT).clamp(0.0, 1.0);
+        format!("{}% {:.3}", (clamped * 300.0).floor() as u32, clamped)
     }
 
     #[test]

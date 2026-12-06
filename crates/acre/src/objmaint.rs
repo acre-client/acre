@@ -939,8 +939,27 @@ mod tests {
         let r = m.crossing(&Available::default(), 5.0, &mut plain);
         assert_eq!(r.released.len(), 4);
         let r = m.crossing(&second, 6.0, &mut plain);
-        // bucket 65 (c), 66 (d), 67: b was inserted at a later crossing than `room` → first.
-        assert_eq!(r.reentered, vec![13, 14, 12, 3]);
+        // Bucket 65 (c), then 66 (d), then 67 — `objects.md` §3.8.1 "The cells' order inside one
+        // crossing" (2): bucket `id mod 191` ascending.
+        assert_eq!(r.reentered[..2], [13, 14]);
+        // The flush at 5.0 took all four cells out of the visible table, so the crossing at 6.0
+        // re-inserted `room` and `b` TOGETHER: neither is "later-inserted". §3.8.1 states the
+        // order inside a bucket only by insertion order, and the order one grab inserts two
+        // cells is not stated for this client ([`cell_table_walk`]'s DERIVED note) — so the
+        // pair's order is not asserted here, only that both drained after bucket 66.
+        let mut tail = r.reentered[2..].to_vec();
+        tail.sort_unstable();
+        assert_eq!(tail, vec![3, 12]);
+        // The stated half — "each chain front to back, later-inserted first" — on the walk
+        // itself: `b` inserted at a later crossing than `room` drains first, whatever the ids.
+        assert_eq!(
+            cell_table_walk([room, b, c, d], |x| if x == b { 2 } else { 1 }),
+            vec![c, d, b, room]
+        );
+        assert_eq!(
+            cell_table_walk([room, b], |x| if x == room { 2 } else { 1 }),
+            vec![room, b]
+        );
     }
 
     #[test]

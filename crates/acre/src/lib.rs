@@ -9019,8 +9019,13 @@ mod tests {
         );
 
         // After a data packet marks the connection connected, the retransmit stops and
-        // the first pass in state 5 queues the AckSequence (highest received, seq 2):
-        // with nothing held it goes out alone, UNSEQUENCED (§3.2's periodic-sends table).
+        // the first pass in state 5 queues the AckSequence (highest received, seq 2).
+        // That pass is at local time 5.0 — eight 0.5 s local intervals after the flow
+        // queue's first deadline (1.5) — and §3.2's periodic-sends table (A·R397) fires
+        // the TimeSync + EchoRequest pair once when "n ≥ 6"; the pair is "sequenced; held
+        // for the next 2 s Ack or data packet", and the Ack then goes "inside the
+        // sequenced packet built with a Flow or TimeSync". So: ONE packet, sequenced,
+        // carrying all three — and no lone unsequenced Ack.
         let _ = s.on_datagram(
             &sealed_data_packet(&[0u8; 4], 5, 2, 0),
             SocketAddr::from(([203, 0, 113, 20], 9001)),
@@ -9029,15 +9034,32 @@ mod tests {
         assert!(after
             .iter()
             .all(|o| o.what != "ConnectResponse(retransmit)"));
-        let ack = after.iter().find(|o| o.what == "AckSequence").unwrap();
-        let h = ProtoHeader::parse(&ack.datagram).unwrap();
-        assert_eq!(h.flags, ac_net::frame::flags::ACK_SEQUENCE);
-        assert_eq!(&ack.datagram[PROTO_HEADER_SIZE..], &2u32.to_le_bytes());
-        // Not again before 2.0 s of `cur_time`.
-        assert!(s
-            .process_connections(6.9, 6.9)
+        use ac_net::frame::flags as fl;
+        let acks: Vec<_> = after
             .iter()
-            .all(|o| o.what != "AckSequence"));
+            .filter(|o| {
+                ProtoHeader::parse(&o.datagram).is_ok_and(|h| h.flags & fl::ACK_SEQUENCE != 0)
+            })
+            .collect();
+        assert_eq!(acks.len(), 1, "one Ack packet on the first state-5 pass");
+        let h = ProtoHeader::parse(&acks[0].datagram).unwrap();
+        // Sequenced = flag `0x02` and an encrypted checksum (§3.2).
+        assert_eq!(
+            h.flags,
+            fl::ACK_SEQUENCE | fl::TIME_SYNC | fl::ECHO_REQUEST | fl::ENCRYPTED_CHECKSUM
+        );
+        // The Ack's value is `highestIDReceived_`: the u32 2 is in the packet's headers.
+        let body = &acks[0].datagram[PROTO_HEADER_SIZE..];
+        assert_eq!(
+            body.len(),
+            4 + 8 + 4,
+            "AckSequence u32 + TimeSync f64 + Echo f32"
+        );
+        assert!(body.chunks(4).any(|c| c == 2u32.to_le_bytes()));
+        // Not again before 2.0 s of `cur_time`.
+        assert!(s.process_connections(6.9, 6.9).iter().all(|o| {
+            ProtoHeader::parse(&o.datagram).map_or(true, |h| h.flags & fl::ACK_SEQUENCE == 0)
+        }));
     }
 
     #[test]
@@ -9256,6 +9278,20 @@ mod tests {
         );
     }
 
+    /// A retail `0xF7E5` by wire byte (`net/messages-inbound.md` §3.5.5, A·R146): the
+    /// opcode, `m_dwServersRegion`, `m_NameRuleLanguage`, `m_dwProductID` (bit `0x4`
+    /// clear), then `m_SupportedLanguages` — "retail: `{0, 1}`" — 28 bytes.
+    fn retail_interrogation() -> ac_proto::DddInterrogation {
+        let m = ac_proto::DddInterrogation {
+            servers_region: 1,
+            name_rule_language: 1,
+            product_id: 0,
+            supported_languages: vec![0, 1],
+        };
+        assert_eq!(m.encode().len(), 28, "§3.5.5: two languages is 28 bytes");
+        m
+    }
+
     #[test]
     fn full_entry_flow_follows_the_spec_ordering() {
         // §3.7: interrogation → response · end → echo · request → ready → enter,
@@ -9264,12 +9300,12 @@ mod tests {
         let bound = SocketAddr::from(([203, 0, 113, 20], 9001));
         let gid = ObjectId(0x5000_0001);
 
-        // DDD interrogation on q5 (payload opaque/DERIVED — opcode only suffices).
-        let step = s.on_datagram(
-            &sealed_data_packet(&0xF7E5u32.to_le_bytes(), 5, 3, OSEED),
-            bound,
-        );
-        assert!(step.events.contains(&Event::DddInterrogation(None)));
+        // DDD interrogation on q5 — the whole 28-byte message (`messages-inbound.md` §3.5.5,
+        // A·R146). An opcode alone no longer does: `ui/frontend.md` §3.6.5.1a — "Every arm
+        // that deserialises runs its handler only if the archive's error bit … is clear."
+        let asked = retail_interrogation();
+        let step = s.on_datagram(&sealed_data_packet(&asked.encode(), 5, 3, OSEED), bound);
+        assert!(step.events.contains(&Event::DddInterrogation(Some(asked))));
         let resp = step
             .send
             .iter()
@@ -9431,9 +9467,17 @@ mod tests {
     fn enter_request_waits_on_an_open_ddd_exchange() {
         let (mut s, _) = session_at_charselect(&["Alpha"]);
         let bound = SocketAddr::from(([203, 0, 113, 20], 9001));
-        let _ = s.on_datagram(
-            &sealed_data_packet(&0xF7E5u32.to_le_bytes(), 5, 3, OSEED),
+        // The whole `0xF7E5` (§3.5.5): a payload that does not deserialise runs no handler
+        // (`ui/frontend.md` §3.6.5.1a) and so opens no exchange.
+        let step = s.on_datagram(
+            &sealed_data_packet(&retail_interrogation().encode(), 5, 3, OSEED),
             bound,
+        );
+        assert!(
+            step.send
+                .iter()
+                .any(|o| o.what == "DDD_InterrogationResponse"),
+            "precondition: the interrogation was answered, so the exchange is open"
         );
         let step = s.select_character(ObjectId(0x5000_0001)).unwrap();
         assert!(step.send.is_empty(), "deferred on the open DDD exchange");

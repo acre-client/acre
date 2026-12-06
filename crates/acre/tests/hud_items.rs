@@ -630,13 +630,23 @@ fn the_paperdoll_slot_table_is_real_and_the_pack_grid_keeps_a_trailing_empty() {
         "the pack grid is a FIXED 102-cell list, which is where its empty          drop targets come from"
     );
     // …and several GROWABLE lists (FixedListSize −1) do author it true, so
-    // the rule is live, not decorative.
+    // the rule is live, not decorative. `widgets.md` §4.2 "`UpdateEmptySlots`
+    // exactly" (A·R289) item 2: the flag is read on the single-row arm ONLY
+    // (`UICore_ListBox_max_columns` == −1), so that is the list to ask.
+    let max_columns_prop = dat
+        .mp
+        .name_id(b"UICore_ListBox_max_columns")
+        .expect("the DAT declares UICore_ListBox_max_columns");
     let growable_with_flag = mgr
         .elements
         .iter()
         .find(|e| {
             matches!(e.inq_property(empty_prop), Some(PropValue::Bool(true)))
                 && matches!(e.inq_property(fixed_prop), Some(PropValue::Integer(v)) if (*v as i32) < 0)
+                && matches!(
+                    e.inq_property(max_columns_prop),
+                    Some(PropValue::Integer(v)) | Some(PropValue::Enum(v)) if *v as i32 == -1
+                )
         })
         .expect("classic_gameplay has a growable list authoring AtLeastOneEmptySlot");
     let chrome = |at_least_one_empty| CellChrome {
@@ -681,16 +691,26 @@ fn the_paperdoll_slot_table_is_real_and_the_pack_grid_keeps_a_trailing_empty() {
         ac_ui::draw::cell_count(&mgr.elements[grid], chrome(false), 3),
         102
     );
-    // A growable list is its bound cells, plus one trailing empty when the
-    // flag is set — the vacant cell a drop lands on at the end.
-    assert_eq!(
-        ac_ui::draw::cell_count(growable_with_flag, chrome(false), 3),
-        3
-    );
-    assert_eq!(
-        ac_ui::draw::cell_count(growable_with_flag, chrome(true), 3),
-        4
-    );
+    // A growable single-row strip is padded to its own width in cells, and
+    // keeps one trailing empty when the flag is set — the vacant cell a drop
+    // lands on at the end. §4.2 (A·R289) item 2, with `W` the list's current
+    // width and `c` the cell width: "a strip holding `k` items [ends] at
+    // `max(⌊W / c⌋, k + 1)` with the at-least-one flag (`max(⌊W / c⌋, k)`
+    // without)".
+    let strip = (growable_with_flag.rect.w / 32) as usize;
+    assert!(strip > 0, "the strip is at least one 32-px cell wide");
+    let count = |flag, k| ac_ui::draw::cell_count(growable_with_flag, chrome(flag), k);
+    // A strip that is not full is its width in cells, flag or no flag…
+    for k in [0, 3.min(strip - 1), strip - 1] {
+        assert_eq!(count(false, k), strip.max(k), "k = {k}, no flag");
+        assert_eq!(count(true, k), strip.max(k + 1), "k = {k}, flag");
+        assert_eq!(count(true, k), strip, "k = {k}: padding IS the empty cell");
+    }
+    // …and a full or overfull one grows by exactly the one trailing empty.
+    for k in [strip, strip + 2] {
+        assert_eq!(count(false, k), k, "k = {k}, no flag");
+        assert_eq!(count(true, k), k + 1, "k = {k}, flag");
+    }
 }
 
 /// A·R16 / `world/inventory.md` §3.11.1: **the player's own pack order is the

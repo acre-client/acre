@@ -312,6 +312,28 @@ impl Fixture {
     }
 }
 
+/// §6.10.3's CLOTHING side for the fixture: every `style(..)` names the same
+/// record, and this is that record's template hash **already walked into hash
+/// order** (what [`CharGenTables::clothing`] holds), as `(key, palSet)`. Key 7
+/// is in the record but NOT in the gender's `clothing_colors` `[1, 2, 3, 4]`,
+/// so `StoreColorInformation` must drop it: every style offers exactly the
+/// four colours, `*PaletteTemplateIDs == [1, 2, 3, 4]`. Without this map a
+/// style's record "will not load" and its colour count is 0.
+fn clothing_colours() -> ClothingColourTables {
+    let mut m = ClothingColourTables::new();
+    m.insert(
+        style("any").clothing_table.0,
+        vec![
+            (1, 0x0F00_0001),
+            (2, 0x0F00_0002),
+            (7, 0x0F00_0007),
+            (3, 0x0F00_0003),
+            (4, 0x0F00_0004),
+        ],
+    );
+    m
+}
+
 /// The rotation cursor is a process-global by design (§6.6.2), so the tests
 /// that read it serialise and pin their own starting point.
 static CURSOR_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -954,13 +976,27 @@ fn the_headgear_pool_is_one_larger_than_the_list_and_minus_one_is_bare() {
     // §6.6.1.1's headgear arm: RandInt(count + 1) - 1, so with two hats the
     // pool is {-1, 0, 1} and -1 (bare-headed) is a legal outcome.
     let f = Fixture::new();
-    let t = f.tables();
+    let clothing = clothing_colours();
+    let t = CharGenTables {
+        clothing: Some(&clothing),
+        ..f.tables()
+    };
     let mut s = f.state();
-    let mut r = Scripted::new(&[rand_for(3, 0), rand_for(4, 0), 0], &[]);
+    // Bare-headed: §6.10.3 step 2 -- `style == -1` leaves the colour count 0 and
+    // touches no colour -- and §6.6.1.1 draws the headgear colour only "if the
+    // count is non-zero". So this roll is TWO draws, style and shade, and the
+    // colour stays at Reset's -1.
+    let mut r = Scripted::new(&[rand_for(3, 0), 0], &[]);
     s.randomize_headgear(&t, &mut r, false);
     assert_eq!(s.headgear_style, -1, "index 0 of the +1 pool is bare");
-    assert_eq!(s.headgear_color, 0);
+    assert_eq!(s.headgear_colors.count, 0, "no hat, no colours");
+    assert_eq!(s.headgear_color, -1, "no colour is drawn for a count of 0");
     assert_eq!(s.headgear_shade, 0.0);
+    assert_eq!(
+        r.drawn(),
+        2,
+        "style and shade -- the colour draw is skipped"
+    );
 
     // and the top of the pool is the last real hat, never one past it.
     let mut r = Scripted::new(&[rand_for(3, 2), rand_for(4, 3), 32767], &[]);
@@ -974,9 +1010,14 @@ fn the_headgear_pool_is_one_larger_than_the_list_and_minus_one_is_bare() {
 fn the_headgear_argument_is_what_excludes_the_current_hat() {
     // RandomizeCharacter passes 0 (no exclusion), RandomizeClothing passes 1.
     let f = Fixture::new();
-    let t = f.tables();
+    let clothing = clothing_colours();
+    let t = CharGenTables {
+        clothing: Some(&clothing),
+        ..f.tables()
+    };
     let mut s = f.state();
     s.set_headgear_style(&t, 1);
+    assert_eq!(s.headgear_colors.count, 4, "§6.10.3: the style's own list");
     s.headgear_color = 0;
 
     // arg 0: the current hat may come back.
@@ -985,15 +1026,34 @@ fn the_headgear_argument_is_what_excludes_the_current_hat() {
     assert_eq!(s.headgear_style, 1, "unchanged, and no redraw happened");
     assert_eq!(r.drawn(), 3, "style, colour, shade -- nothing rejected");
 
-    // arg 1: the exclusion is style + 1, so the same draw is discarded.
-    let mut r = Scripted::new(&[rand_for(3, 2), rand_for(3, 0), rand_for(4, 2), 0], &[]);
+    assert_eq!(s.headgear_color, 1);
+
+    // arg 1: the exclusion is style + 1, so the same draw is discarded. The
+    // redraw lands on a real hat (pool index 1 -> style 0) so that its colour
+    // count is non-zero and the colour IS drawn -- a redraw onto bare-headed
+    // would draw no colour at all (§6.6.1.1 "if the count is non-zero";
+    // §6.10.3 step 2).
+    let mut r = Scripted::new(
+        &[
+            rand_for(3, 2), // the current hat: rejected
+            rand_for(3, 1),
+            rand_for(4, 1), // the current colour: rejected
+            rand_for(4, 2),
+            0,
+        ],
+        &[],
+    );
     s.randomize_headgear(&t, &mut r, true);
-    assert_eq!(s.headgear_style, -1);
+    assert_eq!(s.headgear_style, 0);
     assert_eq!(
         s.headgear_color, 2,
         "the colour excludes the current one too"
     );
-    assert_eq!(r.drawn(), 4, "one style draw was rejected");
+    assert_eq!(
+        r.drawn(),
+        5,
+        "one style draw and one colour draw were rejected"
+    );
 }
 
 #[test]
@@ -1001,8 +1061,14 @@ fn the_three_clothing_randomisers_are_one_shape() {
     // SetXStyle(RandInt(count, xStyle)), then the colour with the current
     // colour excluded, then the shade -- three draws each, over three
     // DIFFERENT list counts (3 shirts, 2 trousers, 2 footwear, 4 colours).
+    // The colour count is `numXColors` as the style setter just built it from
+    // the style's CLOTHING record (§6.10.3) -- 4 for every fixture style.
     let f = Fixture::new();
-    let t = f.tables();
+    let clothing = clothing_colours();
+    let t = CharGenTables {
+        clothing: Some(&clothing),
+        ..f.tables()
+    };
     let mut s = f.state();
     let mut r = Scripted::new(
         &[
@@ -1231,13 +1297,29 @@ fn the_payload_translates_the_four_clothing_colours_to_palette_template_ids() {
     // `<slot>PaletteTemplateIDs[index]`. The fixture's list is [1, 2, 3, 4]
     // (`chargen.md` row 22: palette-template ids, not DIDs), so an index of 2
     // must ship as 3 and not as 2.
+    //
+    // §6.10.3 (A·R336): the per-slot arrays are built by the four style
+    // setters -- the style's CLOTHING template hash, filtered by
+    // `mClothingColorsList`, in hash order -- so each slot needs a style whose
+    // record loads. The fixture's record also holds key 7, which the gender's
+    // list does not, and which must therefore never be shipped.
     let f = Fixture::new();
+    let clothing = clothing_colours();
+    let t = CharGenTables {
+        clothing: Some(&clothing),
+        ..f.tables()
+    };
     let mut s = f.state();
+    s.set_headgear_style(&t, 0);
+    s.set_shirt_style(&t, 0);
+    s.set_trousers_style(&t, 0);
+    s.set_footwear_style(&t, 0);
+    assert_eq!(s.shirt_colors.templates, vec![1, 2, 3, 4]);
     s.headgear_color = 0;
     s.shirt_color = 1;
     s.trousers_color = 2;
     s.footwear_color = 3;
-    let g = get_char_gen_result(&s, &f.tables(), 1);
+    let g = get_char_gen_result(&s, &t, 1);
     assert_eq!(
         (
             g.headgear_color,
@@ -1250,10 +1332,17 @@ fn the_payload_translates_the_four_clothing_colours_to_palette_template_ids() {
     // …and the guard: an index past the count ships 0, not the index — which
     // would otherwise reach the server as a palette-template id.
     let mut s = f.state();
+    s.set_shirt_style(&t, 0);
+    s.set_footwear_style(&t, 0);
     s.shirt_color = 99;
     s.footwear_color = -1;
-    let g = get_char_gen_result(&s, &f.tables(), 1);
+    let g = get_char_gen_result(&s, &t, 1);
     assert_eq!((g.shirt_color, g.footwear_color), (0, 0));
+    // …and §6.10.3's "a style of −1 (count 0) always sends colour 0": the
+    // headgear and trousers were never given a style on this state.
+    s.trousers_color = 2;
+    let g = get_char_gen_result(&s, &t, 1);
+    assert_eq!((g.headgear_color, g.trousers_color), (0, 0));
 }
 
 #[test]

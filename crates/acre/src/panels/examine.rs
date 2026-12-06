@@ -1278,9 +1278,15 @@ mod tests {
         ));
         let text = v.body_text();
         let usage = text.find("Wield to fight.").expect("ShowUsage line");
-        let desc = text
-            .find("A cestus of the Academy.")
-            .expect("ShowDescription line");
+        // `types/appraisal.md` §3.13.1 row 27 (A·R540): with `String 16` present the
+        // description line's `<base>` is `String 52` when present, else `String 16` — so
+        // this profile (16 AND 52) prints `Superb Cestus`, and `String 16`'s own text is
+        // not printed at all.
+        let desc = text.find("Superb Cestus").expect("ShowDescription line");
+        assert!(
+            !text.contains("A cestus of the Academy."),
+            "String 52 replaces String 16 as the base:\n{text}"
+        );
         assert!(usage < desc, "builder order, not id order:\n{text}");
         let b = ExamineBindings { view: Some(&v) };
         assert_eq!(b.text(ex::TITLE).as_deref(), Some("Superb Cestus"));

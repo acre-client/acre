@@ -707,16 +707,14 @@ mod tests {
         assert_eq!(m.player_options.unwrap().header, 0);
     }
 
+    /// One window record, its entries in BUCKET order (`types/qualities.md` §3.10.1
+    /// item 3: code 0 is 11 buckets, and `key mod 11` must never fall — an element is
+    /// `0x8D` (1), `0x86` (5) … `0x8A` (9)). Ascending key order (`0x86, 0x8A, 0x8D`)
+    /// is the archive error.
     fn placement(w: &mut Writer, title_literal: bool) {
         w.u32(engine_property::PLACEMENT);
         w.u8(0); // code
         w.u8(3); // three properties in this window record
-        w.u32(engine_property::PLACEMENT_X);
-        w.u32(engine_property::PLACEMENT_X);
-        w.i32(100);
-        w.u32(engine_property::PLACEMENT_VISIBILITY);
-        w.u32(engine_property::PLACEMENT_VISIBILITY);
-        w.u8(1);
         w.u32(engine_property::PLACEMENT_TITLE);
         w.u32(engine_property::PLACEMENT_TITLE);
         if title_literal {
@@ -730,6 +728,12 @@ mod tests {
             w.u32(42);
         }
         w.bytes(&[1, 0, 0, 0, 1, 0]); // the six-byte trailer
+        w.u32(engine_property::PLACEMENT_X);
+        w.u32(engine_property::PLACEMENT_X);
+        w.i32(100);
+        w.u32(engine_property::PLACEMENT_VISIBILITY);
+        w.u32(engine_property::PLACEMENT_VISIBILITY);
+        w.u8(1);
     }
 
     /// The archive grammar, including the array-of-structs and both `StringInfo`
@@ -741,32 +745,37 @@ mod tests {
             let mut w = Writer::new();
             w.u32(PropertyArchive::VERSION);
             w.u8(0); // code
-            w.u8(2); // two top-level properties
-            w.u32(engine_property::TEXT_TYPE);
-            w.u32(engine_property::TEXT_TYPE);
-            w.u64(0x00FF_00FF_00FF_00FF);
+            w.u8(2); // two top-level properties, in bucket order (§3.10.1 item 3):
+                     // `0x8C` is bucket 0 and `0x7F` bucket 9 of 11
             w.u32(engine_property::PLACEMENT_ARRAY);
             w.u32(engine_property::PLACEMENT_ARRAY);
             w.u32(2); // two windows
             placement(&mut w, literal);
             placement(&mut w, literal);
+            w.u32(engine_property::TEXT_TYPE);
+            w.u32(engine_property::TEXT_TYPE);
+            w.u64(0x00FF_00FF_00FF_00FF);
             let buf = w.into_inner();
 
             let mut r = Reader::new(&buf);
             let a = PropertyArchive::read(&mut r).unwrap();
             r.finish().unwrap();
+            assert_eq!(
+                a.fault, None,
+                "in bucket order: retail's reader keeps it all"
+            );
             assert_eq!(a.body.entries.len(), 2);
             assert_eq!(
-                a.body.entries[0].value,
+                a.body.entries[1].value,
                 ArchiveValue::Bits64(0x00FF_00FF_00FF_00FF)
             );
-            let ArchiveValue::Array(windows) = &a.body.entries[1].value else {
+            let ArchiveValue::Array(windows) = &a.body.entries[0].value else {
                 panic!("expected the placement array");
             };
             assert_eq!(windows.len(), 2);
             assert_eq!(windows[0].entries.len(), 3);
-            assert_eq!(windows[0].entries[1].value, ArchiveValue::Bool(1));
-            let ArchiveValue::StringInfo { value, trailer } = &windows[0].entries[2].value else {
+            assert_eq!(windows[0].entries[2].value, ArchiveValue::Bool(1));
+            let ArchiveValue::StringInfo { value, trailer } = &windows[0].entries[0].value else {
                 panic!("expected a StringInfo title");
             };
             assert_eq!(*trailer, [1, 0, 0, 0, 1, 0]);
@@ -865,14 +874,16 @@ mod tests {
             w.u32(PropertyArchive::VERSION);
             w.u8(0);
             w.u8(2);
-            w.u32(engine_property::TEXT_TYPE);
-            w.u32(engine_property::TEXT_TYPE);
-            w.u64(0x00FF_00FF_00FF_00FF);
+            // Bucket order (`types/qualities.md` §3.10.1 item 3) — the order the
+            // writer's rule emits, so a retail-ordered body re-encodes as it arrived.
             w.u32(engine_property::PLACEMENT_ARRAY);
             w.u32(engine_property::PLACEMENT_ARRAY);
             w.u32(2);
             placement(&mut w, literal);
             placement(&mut w, literal);
+            w.u32(engine_property::TEXT_TYPE);
+            w.u32(engine_property::TEXT_TYPE);
+            w.u64(0x00FF_00FF_00FF_00FF);
             w.align4();
             let buf = w.into_inner();
 

@@ -5049,7 +5049,20 @@ mod tests {
         let mut l = FlatLandscape::block(BLOCK, 10.0, Vec3::Z);
         // Floor at z = 0 in the cell's frame, 10 m square, 4 m tall.
         l.add_room(ROOM, room_frame(), 10.0, 4.0, 0.0);
+        open_air(&mut l, ROOM);
         l
+    }
+
+    /// The room's one physics leaf is its AIR — the space the body stands in —
+    /// so it is not `solid`. `add_room` builds the leaf with the flag set, and
+    /// `bsp.md` §3.1's first arm (item CR1) reads it: under `PLACEMENT_INSERT`
+    /// `solid_check` is 1 for a cell's tree and §3.2's leaf answers `flag ∧
+    /// solid → 1` before any polygon — §3.7.2: "a body cannot be *placed*
+    /// inside the box". The step-down's confirming PLACEMENT insert
+    /// (`collision.md` §3.6) therefore refused every position in a room whose
+    /// only leaf was solid, which is a closed box and not a room.
+    fn open_air(land: &mut FlatLandscape, cell: u32) {
+        land.env_mut(cell).expect("the room").physics_bsp.solid = false;
     }
 
     fn at_room(local: Vec3) -> Position {
@@ -5199,6 +5212,7 @@ mod tests {
         )
         .expect("unit quat");
         land.add_room(other, next, 10.0, 4.0, 0.0);
+        open_air(&mut land, other);
         // The doorway: a portal is a HOLE, so neither room's physics tree covers
         // the shared face. Faces are floor, -x, +x, -y, +y, ceiling.
         land.open_wall(ROOM, 2);

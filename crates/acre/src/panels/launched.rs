@@ -1204,10 +1204,17 @@ mod tests {
         s.encode_utf16().collect()
     }
 
+    /// A table entry as the DAT stores it: a line break in a fragment below is written
+    /// `\n` in this file for readability and stored here as the TWO characters `\` `n` —
+    /// `dat/stringmeta.md` §3.9's escape (the retail census: `\n` is the escape shipped
+    /// 4,635 times). It has to be the escape: §3.1's pipeline is meta-render →
+    /// `StripMetaLetters` (which right-trims WHITESPACE, §3.9) → `UnescapeString`, so a raw
+    /// LF at a string's end would be trimmed where the stored escape survives to become
+    /// the break.
     fn entry(frags: &[&str], vars: &[&str]) -> TableString {
         TableString {
             redirect: 0,
-            strings: frags.iter().map(|f| w(f)).collect(),
+            strings: frags.iter().map(|f| w(&f.replace('\n', "\\n"))).collect(),
             variables: vars
                 .iter()
                 .map(|v| compute_str_hash(v.as_bytes()))
@@ -1556,12 +1563,16 @@ mod tests {
         };
         let text = character_info_text(&inputs, s);
         // LoadMod(1.5) = 0.5 → PENALTY = (10 − 5)·10 = 50; BURDEN = 500;
-        // ADDITIONAL_LOAD = 40 (a float).
-        assert!(text.ends_with(
-            "You are currently overburdened by 500 burden units. This is reducing your Run, Jump, \
-             Melee Defense and Missile Defense skills by 50%.\nYou have been augmented 2 times with \
-             the Might of the Seventh Mule. This has increased your carrying capacity by 40.00%.\n"
-        ));
+        // ADDITIONAL_LOAD = 20·n = 40, "added as a float variable with **precision 0**, so
+        // it renders `20`, `40`, … (never `40.00`)" — `ui/augmentations.md` §3 (A·R360).
+        assert!(
+            text.ends_with(
+                "You are currently overburdened by 500 burden units. This is reducing your Run, Jump, \
+                 Melee Defense and Missile Defense skills by 50%.\nYou have been augmented 2 times with \
+                 the Might of the Seventh Mule. This has increased your carrying capacity by 40%.\n"
+            ),
+            "{text}"
+        );
         assert_eq!(load_mod(0.99), 1.0);
         assert_eq!(load_mod(1.25), 0.75);
         assert_eq!(load_mod(2.0), 0.0);

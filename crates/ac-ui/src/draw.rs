@@ -5217,6 +5217,66 @@ mod tests {
         (set, 0x2100_0001, 0x100)
     }
 
+    /// [`meter_panel`]'s meter as `widgets.md` §4.1 "Anatomy" has it — holding its fill,
+    /// **child id 2**, one Image the meter's own size — inside a root roomy enough that
+    /// the root's clip (§4.8.2 item 2) cuts nothing off the meter.
+    fn filled_meter_panel() -> (LayoutSet, u32, u32) {
+        let blank = || ElementDesc {
+            base: StateDesc {
+                state_id: 0,
+                pass_to_children: false,
+                flags: 0x1E,
+                properties: ih(vec![]),
+                media: vec![],
+            },
+            read_order: 0,
+            element_id: 0,
+            etype: 0x08,
+            base_element: 0,
+            base_layout: 0,
+            default_state: 0,
+            x: 0,
+            y: 0,
+            width: 100,
+            height: 10,
+            z_level: 0,
+            edges: [0; 4],
+            states: ih(vec![]),
+            children: ih(vec![]),
+        };
+        let mut fill = blank();
+        fill.element_id = METER_FILL_CHILD;
+        fill.etype = 0x03;
+        fill.base.media = vec![MediaDesc::Image {
+            surface: 0xF111,
+            draw_mode: 1,
+        }];
+        let mut meter = blank();
+        meter.element_id = 0x101;
+        meter.etype = 0x07;
+        meter.x = 10;
+        meter.y = 20;
+        meter.children = ih(vec![(METER_FILL_CHILD, fill)]);
+        let mut root = blank();
+        root.element_id = 0x100;
+        root.x = 5;
+        root.y = 5;
+        root.width = 200;
+        root.height = 100;
+        root.children = ih(vec![(0x101, meter)]);
+        let mut set = LayoutSet::new();
+        set.insert(
+            0x2100_0001,
+            LayoutDesc {
+                did: 0x2100_0001,
+                display_width: 800,
+                display_height: 600,
+                elements: ih(vec![(0x100, root)]),
+            },
+        );
+        (set, 0x2100_0001, 0x100)
+    }
+
     struct M(u32);
     impl Bindings for M {
         fn meter(&self, id: u32) -> Option<MeterValue> {
@@ -5229,32 +5289,53 @@ mod tests {
 
     #[test]
     fn meter_reads_binding_at_walk_time_and_offsets_parent() {
-        let (set, did, root_id) = meter_panel();
+        let (set, did, root_id) = filled_meter_panel();
         let mut mgr = UiManager::new();
         mgr.register_engine_widgets();
         let root = mgr.create_root_by_did(&set, did, root_id).unwrap();
         let ctx = DrawCtx::default();
         let items = build_draw_list(&mgr, root, &M(40), &ctx);
         // The same tree, a different source value: read-through, no storage.
-        let items2 = build_draw_list(&mgr, root, &M(90), &ctx);
-        let f = |items: &[DrawItem]| match &items[0] {
-            DrawItem::MeterFill { rect, frac, .. } => (*rect, *frac),
+        // (0.75 is exact in binary: §4.1 states `trunc(p·w)` but not the product's width,
+        // and at 0.9 an f32 and an f64 product disagree — 90 against 89.)
+        let items2 = build_draw_list(&mgr, root, &M(75), &ctx);
+        // `widgets.md` §3.1.1 item 1: every root owns a surface (`CreateRootElement`), so
+        // the walk opens the root's surface first — at the root's own box — and the
+        // meter paints into it.
+        assert!(matches!(
+            &items[0],
+            DrawItem::SurfaceBegin { element: 0x100, full, opacity, .. }
+                if *full == Rect { x: 5, y: 5, w: 200, h: 100 } && *opacity == 1.0
+        ));
+        assert_eq!(items.last(), Some(&DrawItem::SurfaceEnd));
+        // `widgets.md` §4.1 "Fill rendering — the clip law": the bar is the DAT's fill
+        // child (id 2), its media UNSCALED at its own box, its draw box clipped to the
+        // position fraction — dir 1 (the default): a left-anchored strip `trunc(p·w)` wide.
+        // (A meter draws no bar of its own: "the DAT, not code".)
+        assert!(!items
+            .iter()
+            .any(|it| matches!(it, DrawItem::MeterFill { .. })));
+        let f = |items: &[DrawItem]| match &items[1] {
+            DrawItem::Image {
+                element: METER_FILL_CHILD,
+                rect,
+                clip: Some(clip),
+                ..
+            } => (*rect, *clip),
             other => panic!("unexpected {other:?}"),
         };
-        let (r1, f1) = f(&items);
-        let (_, f2) = f(&items2);
-        assert_eq!(f1, 0.4);
-        assert_eq!(f2, 0.9);
-        // Child rect offsets the parent origin: (5+10, 5+20).
-        assert_eq!(
-            r1,
-            Rect {
-                x: 15,
-                y: 25,
-                w: 100,
-                h: 10
-            }
-        );
+        let (r1, c1) = f(&items);
+        let (r2, c2) = f(&items2);
+        // Child rect offsets the parent origin: (5+10, 5+20) — at either value.
+        let at = |w| Rect {
+            x: 15,
+            y: 25,
+            w,
+            h: 10,
+        };
+        assert_eq!((r1, r2), (at(100), at(100)));
+        // trunc(0.4 · 100) = 40, trunc(0.75 · 100) = 75.
+        assert_eq!((c1, c2), (at(40), at(75)));
     }
 
     #[test]
@@ -6020,7 +6101,7 @@ mod tests {
 
     #[test]
     fn origin_translates_the_whole_tree() {
-        let (set, did, root_id) = meter_panel();
+        let (set, did, root_id) = filled_meter_panel();
         let mut mgr = UiManager::new();
         mgr.register_engine_widgets();
         let root = mgr.create_root_by_did(&set, did, root_id).unwrap();
@@ -6029,8 +6110,21 @@ mod tests {
             ..Default::default()
         };
         let items = build_draw_list(&mgr, root, &M(40), &ctx);
+        // `widgets.md` §3.1.1 item 1: the root's own surface opens the list (every root
+        // owns one); the origin moves it with the tree — the root's (5, 5) lands on (0, 0).
         match &items[0] {
-            DrawItem::MeterFill { rect, .. } => assert_eq!((rect.x, rect.y), (10, 20)),
+            DrawItem::SurfaceBegin { element, full, .. } => {
+                assert_eq!((*element, full.x, full.y), (0x100, 0, 0))
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        // The meter's fill child (`widgets.md` §4.1: child id 2 is the bar) rides along.
+        match &items[1] {
+            DrawItem::Image {
+                element: METER_FILL_CHILD,
+                rect,
+                ..
+            } => assert_eq!((rect.x, rect.y), (10, 20)),
             other => panic!("unexpected {other:?}"),
         }
     }

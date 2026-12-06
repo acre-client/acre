@@ -1760,6 +1760,9 @@ mod tests {
         w.u32(0x0008_0001); // table: 8 buckets, 1 entry
         w.u32(0x5000_0011);
         w.u32(1);
+        // §3.7.5: "u8/u16 fields pack tight; one trailing align-4 ends the struct" —
+        // the u16 `_pscript` leaves the descriptor 2 bytes short of a boundary.
+        w.align4();
         let m = ObjectMessage::decode(&w.into_inner()).expect("decodes");
         let ObjectMessage::ObjectCreate(oc) = m else {
             panic!("a create");

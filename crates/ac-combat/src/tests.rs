@@ -74,10 +74,13 @@ fn an_attack_arms_the_gate_and_the_stance_picks_the_opcode() {
         panic!("the first attack must go out");
     };
     assert_eq!(a.opcode(), cop::TARGETED_MELEE_ATTACK);
+    // §3.9.3.1 item 5 (A·R268): `ClientCombatSystem::Begin` seeds
+    // `requestedAttackHeight` = 2 (MEDIUM), so an attack before any height key
+    // carries MEDIUM; the missile leg below sets one, and the last set wins.
     assert_eq!(
         a.as_attack(),
-        Some((MOB, AttackHeight::Low.to_wire(), 0.5)),
-        "the last height set is what the attack carries"
+        Some((MOB, AttackHeight::Medium.to_wire(), 0.5)),
+        "with no height set yet, the attack carries Begin's seed, MEDIUM"
     );
     assert!(m.attack_pending());
 
@@ -116,7 +119,8 @@ fn the_gate_defers_the_second_attack_and_attack_done_replays_exactly_it() {
     let replay = replay.expect("the deferred attack is replayed");
     assert_eq!(
         replay.as_attack(),
-        Some((OTHER_MOB, AttackHeight::Low.to_wire(), 1.0)),
+        // The height is `Begin`'s seed, MEDIUM (§3.9.3.1 item 5): none was set.
+        Some((OTHER_MOB, AttackHeight::Medium.to_wire(), 1.0)),
         "the *last* deferred request is the one kept"
     );
     assert!(m.attack_pending(), "the replay re-arms the gate");
@@ -221,12 +225,40 @@ fn selection_changes_cancel_the_attack_and_send_no_query() {
     // §3.9.5: `ClientCombatSystem::RecvNotice_SelectionChanged` cancels auto-repeat.
     // The `QueryHealth` subscription is the toolbar's (`ui/panels.md` §6.1.2, item
     // D3) and goes through `query_health`, never through the selection itself.
+    //
+    // `ui/panels.md` §6.11.6.7 (A·R272) states the cancel's whole condition, item 6:
+    // "with the option on, the combat meter up or an attack in flight, and anything
+    // pending / requested / attacking / repeating, any selection change cancels" —
+    // and item 2: `repeatAttacking` is set in exactly one place, `ExecuteAttack`,
+    // right after a send, when the option is on.
     let mut m = armed_model();
     m.set_auto_repeat(true);
+    assert_eq!(
+        m.on_selection_changed(Some(OTHER_MOB)),
+        vec![],
+        "the option alone cancels nothing: no meter, no attack in flight"
+    );
+    assert!(!m.auto_repeat(), "the option is not the loop");
+
+    // The send arms the loop (item 2); `0x01B8` puts the attack in flight (item 3).
+    assert!(matches!(
+        m.end_attack_request(Some(OTHER_MOB), 1.0, 0.0, true),
+        AttackRequest::Send(_)
+    ));
+    assert!(
+        m.auto_repeat(),
+        "ExecuteAttack sets repeatAttacking after the send"
+    );
+    m.apply(&wrapped(CombatEvent::CombatCommenceAttack));
+    assert!(m.attack_in_progress());
+
     let sent = m.on_selection_changed(Some(MOB));
     assert_eq!(sent, vec![CombatAction::CancelAttack]);
     assert_eq!(m.health_subscription(), None);
     assert!(!m.auto_repeat(), "movement/selection cancels the attack");
+    // `0x01A7` clears both flags (item 4a); with nothing outstanding a further
+    // selection change sends nothing.
+    m.apply(&wrapped(CombatEvent::AttackDone { error: 0 }));
     assert_eq!(m.on_selection_changed(None), vec![]);
 
     // The toolbar's subscribe and unsubscribe — object id 0, and legal.
@@ -558,8 +590,26 @@ fn aborting_an_automatic_attack_only_sends_when_something_is_outstanding() {
         "a pending response is outstanding"
     );
 
+    // Repeat-attacking is the fourth outstanding thing, and it is NOT the option:
+    // `ui/panels.md` §6.11.6.7 item 2 — `repeatAttacking` is "set in exactly one
+    // place: `ExecuteAttack`, right after it puts a `0x0008` / `0x000A` on the wire,
+    // when the option is on".
     let mut m = armed_model();
     m.set_auto_repeat(true);
+    assert!(!m.auto_repeat(), "the option alone does not arm the loop");
+    assert_eq!(
+        m.abort_automatic_attack(),
+        None,
+        "the option on with nothing sent is not outstanding"
+    );
+
+    // A send arms it; `AttackDone(0)` then clears pending and attackInProgress
+    // (item 4a) and leaves the loop running, so repeating is all that is left.
+    m.end_attack_request(Some(MOB), 1.0, 0.0, true);
+    assert!(m.auto_repeat());
+    m.apply(&wrapped(CombatEvent::AttackDone { error: 0 }));
+    assert!(!m.attack_pending() && !m.attack_in_progress());
+    assert!(m.auto_repeat(), "error 0 leaves auto-repeat alone");
     assert_eq!(m.abort_automatic_attack(), Some(CombatAction::CancelAttack));
     assert!(!m.auto_repeat());
 }

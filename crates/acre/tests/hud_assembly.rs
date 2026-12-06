@@ -438,16 +438,37 @@ fn social_pages_re_anchor_clone_rows_and_raise_tabs() {
 
     // §4.4: opening the Allegiance page raises its tab and shows only it.
     let social_tab = mgr.get_element(0x1000_018F).unwrap();
-    mgr.setup_tab_page_hash(&wp);
-    assert!(!ac_ui::panel::open_tab(&mut mgr, &wp, social_tab, social::TAB_ALLEGIANCE).is_empty());
     let state_of = |mgr: &UiManager, id: u32| mgr.elements[mgr.get_element(id).unwrap()].cur_state;
-    assert_eq!(state_of(&mgr, social::TAB_ALLEGIANCE), TAB_ACTIVE);
-    assert_eq!(state_of(&mgr, social::TAB_FELLOWSHIP), TAB_INACTIVE);
-    assert_eq!(state_of(&mgr, social::TAB_SQUELCH), TAB_INACTIVE);
     let shown = |mgr: &UiManager, id: u32| mgr.elements[mgr.get_element(id).unwrap()].visible;
-    assert!(shown(&mgr, social::PAGE_ALLEGIANCE));
-    assert!(!shown(&mgr, social::PAGE_FELLOWSHIP));
+    // §4.4.2 steps 5–6: `SetupTabPageHash`'s tail `Update(open_page, open_tab)`
+    // already does it once, at build, for the authored `page_open` row — "per
+    // pair: page `SetVisible` 0/1, tab `SetState` 0xB / 0xC". Social authors
+    // it on row 0, the Allegiance pair.
+    mgr.setup_tab_page_hash(&wp);
+    let allegiance_is_the_open_one = |mgr: &UiManager| {
+        assert_eq!(state_of(mgr, social::TAB_ALLEGIANCE), TAB_ACTIVE);
+        assert_eq!(state_of(mgr, social::TAB_FELLOWSHIP), TAB_INACTIVE);
+        assert_eq!(state_of(mgr, social::TAB_SQUELCH), TAB_INACTIVE);
+        assert!(shown(mgr, social::PAGE_ALLEGIANCE));
+        assert!(!shown(mgr, social::PAGE_FELLOWSHIP));
+        assert!(!shown(mgr, social::PAGE_SQUELCH));
+    };
+    allegiance_is_the_open_one(&mgr);
+    // …so `OpenTab` of the tab that is already open flips nothing (§4.4.2:
+    // "`Update`'s guard returns unless both tokens differ from the stored ones").
+    assert!(ac_ui::panel::open_tab(&mut mgr, &wp, social_tab, social::TAB_ALLEGIANCE).is_empty());
+    allegiance_is_the_open_one(&mgr);
+    // A different tab does move: its page shows, Allegiance's hides.
+    assert!(!ac_ui::panel::open_tab(&mut mgr, &wp, social_tab, social::TAB_FELLOWSHIP).is_empty());
+    assert_eq!(state_of(&mgr, social::TAB_FELLOWSHIP), TAB_ACTIVE);
+    assert_eq!(state_of(&mgr, social::TAB_ALLEGIANCE), TAB_INACTIVE);
+    assert_eq!(state_of(&mgr, social::TAB_SQUELCH), TAB_INACTIVE);
+    assert!(shown(&mgr, social::PAGE_FELLOWSHIP));
+    assert!(!shown(&mgr, social::PAGE_ALLEGIANCE));
     assert!(!shown(&mgr, social::PAGE_SQUELCH));
+    // And back: opening the Allegiance page raises its tab and shows only it.
+    assert!(!ac_ui::panel::open_tab(&mut mgr, &wp, social_tab, social::TAB_ALLEGIANCE).is_empty());
+    allegiance_is_the_open_one(&mgr);
 
     // §4.3: three vassal rows cloned from the 279×32 entry template, stacked.
     let list = mgr.get_element(allegiance::VASSAL_LIST).unwrap();
@@ -462,8 +483,10 @@ fn social_pages_re_anchor_clone_rows_and_raise_tabs() {
         assert!(mgr.find_in_subtree(r, allegiance::ROW_XP).is_some());
     }
     // §4.8: 96 px of rows in an 87-px list → the scrollbar shows, its thumb
-    // proportional (track 87−16−16 = 55 → trunc(55·87/96) = 49 ≥ min 16)
-    // parked under the decrement button.
+    // proportional and parked under the decrement button. §4.8.3 item 6 (A·R240):
+    // `thumb = max(floor(widget_size · track + 0.5), min_widget_size)` — ROUND HALF
+    // UP, not truncation: track 87−16−16 = 55, widget_size 87/96 →
+    // floor(49.84 + 0.5) = 50 ≥ min 16.
     let sb = mgr.get_element(allegiance::VASSAL_SCROLLBAR).unwrap();
     assert!(mgr.elements[sb].visible);
     let thumb = mgr.elements[sb]
@@ -472,7 +495,7 @@ fn social_pages_re_anchor_clone_rows_and_raise_tabs() {
         .copied()
         .find(|&c| mgr.elements[c].desc.element_id == SCROLLBAR_THUMB)
         .unwrap();
-    assert_eq!(mgr.elements[thumb].rect, rect(0, 16, 16, 49));
+    assert_eq!(mgr.elements[thumb].rect, rect(0, 16, 16, 50));
     // Two rows fit → hidden (`hide_when_disabled`), and the old rows detach.
     let rows2 = mgr
         .listbox_set_items(&set, &wp, list, 2)
@@ -1087,7 +1110,33 @@ fn every_draw_item_kind_carries_its_ancestor_clip() {
     //    outside its clip. (A `None` clip is legal only for the items a
     //    CALLER appends after the walk — the drag ghost, the cursor — which
     //    are not in this list.)
+    //
+    //    The two SURFACE BRACKETS are not painted kinds and carry no clip of
+    //    their own: `widgets.md` §3.2.3 step 7 has `DrawChildren` SKIP a child
+    //    that owns an object ("it is its own surface"), §3.1.1 item 2 keeps it
+    //    off its ancestor's surface, and §4.8.2 item 2's running intersection
+    //    is "seeded at a root by its own surface size". So a bracket is where a
+    //    clip chain STARTS, and the law it owes is the seed: nothing inside it
+    //    is clipped wider than the surface's own box.
+    let inside = |c: &Rect, s: &Rect| {
+        c.w <= 0
+            || c.h <= 0
+            || (c.x >= s.x && c.y >= s.y && c.x + c.w <= s.x + s.w && c.y + c.h <= s.y + s.h)
+    };
+    let mut open: Vec<Rect> = Vec::new();
+    let mut painted = 0usize;
     for it in &items {
+        match it {
+            ac_ui::draw::DrawItem::SurfaceBegin { full, .. } => {
+                open.push(*full);
+                continue;
+            }
+            ac_ui::draw::DrawItem::SurfaceEnd => {
+                open.pop().expect("a SurfaceEnd closes an open surface");
+                continue;
+            }
+            _ => {}
+        }
         let Some(c) = it.clip() else {
             panic!("a {it:?} came out of the walk with no clip — §4.8.2 is per-TREE, not per-kind");
         };
@@ -1095,7 +1144,19 @@ fn every_draw_item_kind_carries_its_ancestor_clip() {
             c.w >= 0 && c.h >= 0,
             "an empty clip must be empty, not negative: {c:?}"
         );
+        // §3.1: an element's media reaches the screen only through an object's
+        // surface — so every painted item sits inside an open one.
+        let surface = open
+            .last()
+            .unwrap_or_else(|| panic!("a {it:?} was emitted outside every surface"));
+        assert!(
+            inside(&c, surface),
+            "a {it:?} is clipped wider than its surface {surface:?} — §4.8.2's seed"
+        );
+        painted += 1;
     }
+    assert!(open.is_empty(), "{} surfaces left open", open.len());
+    assert!(painted > 100, "only {painted} painted items");
 
     // 2. The witness. The list is 160 px tall and holds 39 rows of 20, so
     //    most row icons are emitted below its box — and every one of them

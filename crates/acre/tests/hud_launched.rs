@@ -206,6 +206,7 @@ fn launched_windows_are_in_the_tree_and_toggle_by_their_action() {
 #[test]
 fn effects_body_is_one_layout_instanced_twice() {
     let Some(dat) = load() else {
+        eprintln!("skip: AC_INSTALL unset or DAT missing");
         return;
     };
     let mut rig = build(&dat);
@@ -289,6 +290,7 @@ fn ench(spell: u16, layer: u16, duration: f64) -> Enchantment {
 #[test]
 fn effects_rows_route_by_window_root_through_the_scope() {
     let Some(dat) = load() else {
+        eprintln!("skip: AC_INSTALL unset or DAT missing");
         return;
     };
     let mut rig = build(&dat);
@@ -309,11 +311,16 @@ fn effects_rows_route_by_window_root_through_the_scope() {
     assert_eq!((ben.len(), harm.len()), (3, 1));
     let mut registry = EnchantmentRegistry::new();
     for (i, s) in ben.iter().chain(&harm).enumerate() {
-        registry.update(&ench(
+        let mut e = ench(
             s.id as u16,
             1,
             if i == 0 { -1.0 } else { 3600.0 * (i as f64) },
-        ));
+        );
+        // `panels.md` §6.15 "The row set" (A·R541): the window lists the duel
+        // SURVIVORS — "One per `_spell_category`" — so four rows are four
+        // categories; entries sharing one would collapse to a single row.
+        e.category = 1 + i as u16;
+        registry.update(&e);
     }
     let now = 100.0;
     // §4.13's layers come from the DID mappers; this rig pins fixed rows so

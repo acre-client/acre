@@ -695,12 +695,18 @@ mod tests {
 
     /// The plural clause with an implicit subject (the variable just
     /// interleaved), and the integer grouping retail shows ("1,400").
+    ///
+    /// The line break is the ESCAPE `\n` (backslash + `n`), the form the tables ship
+    /// (`dat/stringmeta.md` §3.9's census). The pipeline is *meta-render → strip
+    /// trailing `[...]` → unescape* (§3.1), and `StripMetaLetters` right-trims
+    /// whitespace (§3.9) BEFORE the unescape — so the escape survives to become the
+    /// LF, where a raw U+000A ending the fragment is trimmed away.
     #[test]
     fn plural_clause_and_grouping() {
         let e = entry(
             &[
                 "You have augmented your Innate Strength ",
-                " {time[1]|times}.\n",
+                " {time[1]|times}.\\n",
             ],
             &[0x0ea1_7933],
         );
