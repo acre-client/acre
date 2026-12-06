@@ -151,6 +151,19 @@ impl App {
             }
             Action::GroundPanelHide => self.ground_panel_hide(),
             Action::Chat { text, window } => self.on_chat_command(text, *window),
+            Action::TurnToHeading { heading } => match self.driver.as_mut() {
+                Some(d) => d.turn_to_heading(*heading),
+                None => return Err("no player body yet"),
+            },
+            Action::QueryHealth(object) => {
+                // The selection's own path (`send_well_queries`): the combat model's query, then
+                // the one wire path.
+                let a = self
+                    .session
+                    .combat_mut()
+                    .query_health((*object != 0).then_some(ac_types::ObjectId(*object)));
+                let _ = self.session.send_combat_action(&a);
+            }
             Action::ChatPrint {
                 text,
                 chat_type,

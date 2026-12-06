@@ -208,6 +208,13 @@ pub enum Action {
         chat_type: u32,
         window: u32,
     },
+    /// Item EXT21: turn the player's body to a compass heading (degrees, 0 = north, clockwise)
+    /// through the client's own `MoveToManager::TurnToHeading` node — the one the first-person
+    /// mouse turn drives — so the server hears it as the player turning.
+    TurnToHeading { heading: f32 },
+    /// Item EXT21: `Session::query_health` — ask the server for an object's health (the answer
+    /// arrives as `UpdateHealth`, as for the selection's own query).
+    QueryHealth(u32),
     /// `App::set_window_visible` by element index.
     WindowVisible { window: usize, visible: bool },
     /// Leave the world and exit the client cleanly: `App::quit_from_gameplay`, the session's
