@@ -177,6 +177,11 @@ pub enum Action {
     /// split strip set to `amount`, the drop made; a whole stack (or `amount` ≥ it) goes in
     /// whole. The host still presses Sell (`VendorSellAll`) once the split pile arrives.
     VendorSellAmount { item: u32, amount: u32 },
+    /// Item EXT17: `App::set_option` — a PlayerOption by its ordinal, through
+    /// `PlayerModule::SetOption` → `CPlayerModule::OnChanged`, the one path every writer
+    /// takes (`ui/panels.md` §6.10.2 item 6.2): the bit, the option-changed notice, the local
+    /// side effects and the `0x0005` / `0x01A1` save. No change = nothing happens.
+    SetPlayerOption { option: u32, value: bool },
     /// `App::ground_panel_hide` — closes the open container's panel.
     GroundPanelHide,
     /// `App::on_chat_command` — the chat box's own path: a slash command or a said line.
