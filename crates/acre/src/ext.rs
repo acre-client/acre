@@ -172,6 +172,11 @@ pub enum Action {
     VendorSell(u32),
     /// `App::vendor_sell_all`.
     VendorSellAll,
+    /// Item EXT16: `App::vendor_sell_amount` — part of a stack onto the Selling list by the
+    /// list's own split-before-sell (`ui/panels.md` §6.6.6 item 5): the item selected, the
+    /// split strip set to `amount`, the drop made; a whole stack (or `amount` ≥ it) goes in
+    /// whole. The host still presses Sell (`VendorSellAll`) once the split pile arrives.
+    VendorSellAmount { item: u32, amount: u32 },
     /// `App::ground_panel_hide` — closes the open container's panel.
     GroundPanelHide,
     /// `App::on_chat_command` — the chat box's own path: a slash command or a said line.

@@ -378,6 +378,22 @@ impl App {
         self.vendor_add_to_sell(item);
     }
 
+    /// Item EXT16: `amount` of a stack onto the Selling list through [`App::vendor_sell_drop`]
+    /// — the selection and the split strip set as the player sets them, then the same drop,
+    /// so the split-before-sell, its refusal line and the arriving pile are the list's own.
+    pub fn vendor_sell_amount(&mut self, item: u32, amount: u32) -> bool {
+        if self.vendor.shop_vendor == 0 || !self.owned_by_player(item) {
+            return false;
+        }
+        self.set_selected(Some(item));
+        if self.split.shown && amount >= 1 && amount < self.split.max_split_size {
+            self.split.split_size = amount;
+            self.set_split_draft(amount.to_string());
+        }
+        self.vendor_sell_drop(&super::inventory::ItemDrag::synthetic(item));
+        true
+    }
+
     /// `gmVendorUI::AddItemToSell(item)` (§6.6.6 item 5 — also a 3-D drop on the open
     /// vendor, which asks no acceptability question): `OpenTab(Selling)`,
     /// `SetSelectedObject(item)`, its cell — a pack with contents: *"Selling contents of

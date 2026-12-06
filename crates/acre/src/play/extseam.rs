@@ -126,6 +126,11 @@ impl App {
             Action::VendorAddToSell(item) => self.vendor_add_to_sell(*item),
             Action::VendorSell(object) => self.vendor_sell_item(*object),
             Action::VendorSellAll => self.vendor_sell_all(),
+            Action::VendorSellAmount { item, amount } => {
+                if !self.vendor_sell_amount(*item, *amount) {
+                    return Err("no vendor open, or the item is not ours to sell");
+                }
+            }
             Action::GroundPanelHide => self.ground_panel_hide(),
             Action::Chat { text, window } => self.on_chat_command(text, *window),
             Action::KeepAwake => self.last_input_event = self.now(),
