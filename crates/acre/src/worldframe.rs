@@ -2494,11 +2494,12 @@ impl WorldGpu {
         height: u32,
         want_depth: bool,
     ) -> Result<(Vec<u8>, Vec<f32>), HeadlessError> {
-        self.capture_with_depth_then(device, queue, plan, width, height, want_depth, |_, _| {})
+        self.capture_with_depth_then(device, queue, plan, width, height, want_depth, |_, _, _| {})
     }
 
     /// [`WorldGpu::capture_with_depth`] with `after` recorded into the same target once the
-    /// world's passes are (item EXT19: the host markers' pass in `--world-shot`).
+    /// world's passes are, with the depth they left (item EXT19: the host markers' pass in
+    /// `--world-shot`, depth-tested).
     #[allow(clippy::too_many_arguments)]
     pub fn capture_with_depth_then(
         &mut self,
@@ -2508,7 +2509,11 @@ impl WorldGpu {
         width: u32,
         height: u32,
         want_depth: bool,
-        after: impl FnOnce(&mut wgpu::CommandEncoder, &wgpu::TextureView),
+        after: impl FnOnce(
+            &mut wgpu::CommandEncoder,
+            &wgpu::TextureView,
+            &ac_render::renderer::DepthTarget,
+        ),
     ) -> Result<(Vec<u8>, Vec<f32>), HeadlessError> {
         let format = self.format;
         let (mut px, depth) = capture_with_depth(
@@ -2530,7 +2535,7 @@ impl WorldGpu {
                     plan,
                 );
                 self.uploads.lock().expect("frame uploads").submit();
-                after(encoder, color);
+                after(encoder, color, depth);
             },
         )?;
         if matches!(

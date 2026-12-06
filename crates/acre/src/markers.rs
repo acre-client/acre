@@ -12,8 +12,12 @@
 //! part in front.
 //!
 //! The draw is one alpha-blended pass of screen-space triangles into the frame's target,
-//! scissored to the game viewport: a line is a quad `width` px across, a point a square
-//! holding a round dot, both antialiased by the fragment's distance from the centre line
+//! scissored to the game viewport and DEPTH-TESTED against the world pass's depth (compare
+//! `LessEqual`, no writes), so walls and hills hide a marker as they hide anything else.
+//! Each vertex carries the depth of its world point pulled [`DEPTH_PULL`] m toward the eye
+//! along the view ray (the pull leaves the screen position unchanged), so a route lying on
+//! the floor does not z-fight it. Without a depth target the pass draws untested.
+//! A line is a quad `width` px across, a point a square holding a round dot, both antialiased by the fragment's distance from the centre line
 //! (or centre). The pipeline is made the first time a marker is drawn; with no markers set
 //! nothing is built, projected or recorded.
 
@@ -116,6 +120,23 @@ impl<'a> MarkerView<'a> {
         self.view_proj * v.extend(1.0)
     }
 
+    /// The depth the pass tests a render-space point at: its `z / w` after the
+    /// [`DEPTH_PULL`] toward the eye (`Render::viewer_pos`'s origin), clamped to `[0, 1]`.
+    pub fn depth(&self, p: Vec3) -> f32 {
+        let to = self.viewer.frame.origin - p;
+        let d = to.length();
+        let q = if d > F_EPSILON {
+            p + to / d * DEPTH_PULL.min(d * 0.5)
+        } else {
+            p
+        };
+        let c = self.clip(q);
+        if c.w < F_EPSILON {
+            return 0.0;
+        }
+        (c.z / c.w).clamp(0.0, 1.0)
+    }
+
     /// Clip space → screen px, the viewport mapping `bounding_box` uses (unquantised).
     fn screen(&self, c: Vec4) -> Vec2 {
         let (vx, vy, vw, vh) = self.viewport;
@@ -147,6 +168,29 @@ impl<'a> MarkerView<'a> {
     }
 }
 
+/// How far (m) a marker's depth is pulled toward the eye: a route at the feet's height
+/// stays over the ground it lies on without fighting its depth.
+pub const DEPTH_PULL: f32 = 0.3;
+
+/// The part `[t0, t1]` of the clip-space segment `a → b` in front of the near plane;
+/// `None` when none is.
+pub fn clip_range(a: Vec4, b: Vec4) -> Option<(f32, f32)> {
+    match (in_front(a), in_front(b)) {
+        (true, true) => Some((0.0, 1.0)),
+        (false, false) => None,
+        (fa, _) => {
+            let t = (a.z / (a.z - b.z)).clamp(0.0, 1.0);
+            let mut p = a + (b - a) * t;
+            p.z = p.z.max(0.0);
+            p.w = p.w.max(F_EPSILON);
+            if !in_front(p) {
+                return None;
+            }
+            Some(if fa { (0.0, t) } else { (t, 1.0) })
+        }
+    }
+}
+
 /// Is a clip-space point in front of the near plane (and projectable)?
 fn in_front(c: Vec4) -> bool {
     c.z >= 0.0 && c.w >= F_EPSILON
@@ -155,29 +199,17 @@ fn in_front(c: Vec4) -> bool {
 /// A clip-space segment cut to the near plane `z = 0` (§3.4's `[0, 1]` depth): both ends
 /// in front = unchanged; both behind = `None`; one behind = that end moved onto the plane.
 pub fn clip_segment(a: Vec4, b: Vec4) -> Option<(Vec4, Vec4)> {
-    match (in_front(a), in_front(b)) {
-        (true, true) => Some((a, b)),
-        (false, false) => None,
-        (fa, _) => {
-            let t = a.z / (a.z - b.z);
-            let mut p = a + (b - a) * t;
-            p.z = p.z.max(0.0);
-            p.w = p.w.max(F_EPSILON);
-            if !in_front(p) {
-                return None;
-            }
-            Some(if fa { (a, p) } else { (p, b) })
-        }
-    }
+    let (t0, t1) = clip_range(a, b)?;
+    Some((a + (b - a) * t0, a + (b - a) * t1))
 }
 
-/// One vertex of the marker pass: the target position in NDC, the fragment's offset from
+/// One vertex of the marker pass: the target position in NDC with the tested depth, the fragment's offset from
 /// the line's centre line (or the dot's centre) in px, the half width (radius) px, and the
 /// straight-alpha colour.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct MarkerVertex {
-    pub pos: [f32; 2],
+    pub pos: [f32; 3],
     pub local: [f32; 2],
     pub radius: f32,
     pub rgba: [f32; 4],
@@ -193,18 +225,19 @@ struct Builder {
 }
 
 impl Builder {
-    fn ndc(&self, p: Vec2) -> [f32; 2] {
+    fn ndc(&self, p: Vec2, depth: f32) -> [f32; 3] {
         [
             p.x / self.target.x * 2.0 - 1.0,
             1.0 - p.y / self.target.y * 2.0,
+            depth,
         ]
     }
 
-    fn quad(&mut self, corners: [(Vec2, Vec2); 4], radius: f32, rgba: [f32; 4]) {
+    fn quad(&mut self, corners: [(Vec2, Vec2, f32); 4], radius: f32, rgba: [f32; 4]) {
         for i in [0, 1, 2, 2, 1, 3] {
-            let (p, local) = corners[i];
+            let (p, local, depth) = corners[i];
             self.out.push(MarkerVertex {
-                pos: self.ndc(p),
+                pos: self.ndc(p, depth),
                 local: local.to_array(),
                 radius,
                 rgba,
@@ -212,8 +245,9 @@ impl Builder {
         }
     }
 
-    /// A line `width` px across, its quad one px wider each side for the antialiased edge.
-    fn line(&mut self, a: Vec2, b: Vec2, width: f32, rgba: [f32; 4]) {
+    /// A line `width` px across, its quad one px wider each side for the antialiased edge;
+    /// `za` / `zb` the ends' depths (screen-linear, as `z / w` is).
+    fn line(&mut self, (a, za): (Vec2, f32), (b, zb): (Vec2, f32), width: f32, rgba: [f32; 4]) {
         let d = b - a;
         if !d.is_finite() || d.length_squared() < 1e-6 {
             return;
@@ -226,10 +260,10 @@ impl Builder {
         let (a, b) = (a - dir * 0.5, b + dir * 0.5);
         self.quad(
             [
-                (a + n * e, Vec2::new(e, 0.0)),
-                (a - n * e, Vec2::new(-e, 0.0)),
-                (b + n * e, Vec2::new(e, 0.0)),
-                (b - n * e, Vec2::new(-e, 0.0)),
+                (a + n * e, Vec2::new(e, 0.0), za),
+                (a - n * e, Vec2::new(-e, 0.0), za),
+                (b + n * e, Vec2::new(e, 0.0), zb),
+                (b - n * e, Vec2::new(-e, 0.0), zb),
             ],
             half,
             rgba,
@@ -237,17 +271,17 @@ impl Builder {
     }
 
     /// A round dot `radius` px, in a square one px larger.
-    fn dot(&mut self, c: Vec2, radius: f32, rgba: [f32; 4]) {
+    fn dot(&mut self, c: Vec2, z: f32, radius: f32, rgba: [f32; 4]) {
         if !c.is_finite() {
             return;
         }
         let e = radius.max(0.5) + 1.0;
         self.quad(
             [
-                (c + Vec2::new(-e, -e), Vec2::new(-e, -e)),
-                (c + Vec2::new(e, -e), Vec2::new(e, -e)),
-                (c + Vec2::new(-e, e), Vec2::new(-e, e)),
-                (c + Vec2::new(e, e), Vec2::new(e, e)),
+                (c + Vec2::new(-e, -e), Vec2::new(-e, -e), z),
+                (c + Vec2::new(e, -e), Vec2::new(e, -e), z),
+                (c + Vec2::new(-e, e), Vec2::new(-e, e), z),
+                (c + Vec2::new(e, e), Vec2::new(e, e), z),
             ],
             radius.max(0.5),
             rgba,
@@ -271,11 +305,19 @@ pub fn build(view: &MarkerView<'_>, target: (u32, u32), markers: &Markers) -> Ve
         let (Some(ra), Some(rb)) = (view.render_point(l.from), view.render_point(l.to)) else {
             continue;
         };
-        let Some((ca, cb)) = clip_segment(view.clip(ra), view.clip(rb)) else {
+        let Some((t0, t1)) = clip_range(view.clip(ra), view.clip(rb)) else {
             continue;
         };
-        let (sa, sb) = (view.screen(ca), view.screen(cb));
-        b.line(sa, sb, l.width, rgba);
+        // The visible ends in render space: clip space is linear in it, so the cut's `t`
+        // names the same point in both.
+        let (pa, pb) = (ra + (rb - ra) * t0, ra + (rb - ra) * t1);
+        let at = |p: Vec3| {
+            let mut c = view.clip(p);
+            c.w = c.w.max(F_EPSILON);
+            view.screen(c)
+        };
+        let (sa, sb) = (at(pa), at(pb));
+        b.line((sa, view.depth(pa)), (sb, view.depth(pb)), l.width, rgba);
         // Chevrons: every `spacing` m along the world segment, pointing from `from` to `to`
         // on screen; one closer than three of its sizes to the last drawn is left out, so a
         // far leg does not smear into a band.
@@ -295,23 +337,28 @@ pub fn build(view: &MarkerView<'_>, target: (u32, u32), markers: &Markers) -> Ve
         let count = ((len / spacing).floor() as usize).clamp(1, MAX_ARROWS);
         for i in 0..count {
             let t = ((i as f32 + 0.5) * spacing / len).min(1.0);
-            let c = view.clip(ra + (rb - ra) * t);
+            let p = ra + (rb - ra) * t;
+            let c = view.clip(p);
             if !in_front(c) {
                 continue;
             }
             let s = view.screen(c);
+            let z = view.depth(p);
             if last.is_some_and(|p| p.distance(s) < h * 3.0) {
                 continue;
             }
             last = Some(s);
             let tip = s + dir * h * 0.6;
-            b.line(s - dir * h * 0.6 + n * h, tip, l.width, rgba);
-            b.line(s - dir * h * 0.6 - n * h, tip, l.width, rgba);
+            b.line((s - dir * h * 0.6 + n * h, z), (tip, z), l.width, rgba);
+            b.line((s - dir * h * 0.6 - n * h, z), (tip, z), l.width, rgba);
         }
     }
     for p in &markers.points {
+        let Some(r) = view.render_point(p.at) else {
+            continue;
+        };
         if let Some(s) = view.project(p.at) {
-            b.dot(Vec2::from(s), p.size * 0.5, colour(p.rgba));
+            b.dot(Vec2::from(s), view.depth(r), p.size * 0.5, colour(p.rgba));
         }
     }
     b.out
@@ -319,7 +366,7 @@ pub fn build(view: &MarkerView<'_>, target: (u32, u32), markers: &Markers) -> Ve
 
 const SHADER: &str = r#"
 struct VIn {
-  @location(0) pos: vec2f,
+  @location(0) pos: vec3f,
   @location(1) local: vec2f,
   @location(2) radius: f32,
   @location(3) rgba: vec4f,
@@ -332,7 +379,7 @@ struct VOut {
 }
 @vertex fn vs(v: VIn) -> VOut {
   var o: VOut;
-  o.pos = vec4f(v.pos, 0.0, 1.0);
+  o.pos = vec4f(v.pos, 1.0);
   o.local = v.local;
   o.radius = v.radius;
   o.rgba = v.rgba;
@@ -348,6 +395,8 @@ struct VOut {
 /// The marker pass's device objects: the pipeline and a vertex buffer grown on demand.
 pub struct MarkerPass {
     pipeline: wgpu::RenderPipeline,
+    /// The same, depth-tested against the world pass's depth target.
+    pipeline_depth: wgpu::RenderPipeline,
     buf: Option<(wgpu::Buffer, u64)>,
 }
 
@@ -362,45 +411,56 @@ impl MarkerPass {
             bind_group_layouts: &[],
             push_constant_ranges: &[],
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("ext-markers"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<MarkerVertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![
-                        0 => Float32x2, 1 => Float32x2, 2 => Float32, 3 => Float32x4
-                    ],
-                }],
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: Default::default(),
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview: None,
-            cache: None,
-        });
+        let make = |depth: Option<wgpu::DepthStencilState>| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("ext-markers"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs"),
+                    buffers: &[wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<MarkerVertex>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![
+                            0 => Float32x3, 1 => Float32x2, 2 => Float32, 3 => Float32x4
+                        ],
+                    }],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: Default::default(),
+                depth_stencil: depth,
+                multisample: Default::default(),
+                multiview: None,
+                cache: None,
+            })
+        };
         MarkerPass {
-            pipeline,
+            pipeline: make(None),
+            // Tested against the world's depth, never written.
+            pipeline_depth: make(Some(wgpu::DepthStencilState {
+                format: ac_render::renderer::DEPTH_FORMAT,
+                depth_write_enabled: false,
+                depth_compare: wgpu::CompareFunction::LessEqual,
+                stencil: Default::default(),
+                bias: Default::default(),
+            })),
             buf: None,
         }
     }
 
     /// One pass over `view` (loaded, not cleared), scissored to the game viewport `base`
-    /// (px `x, y, w, h`) inside a `target`-sized frame. Nothing is recorded for no vertices.
+    /// (px `x, y, w, h`) inside a `target`-sized frame, tested against `depth` (the world
+    /// pass's depth target, loaded) when there is one. Nothing is recorded for no vertices.
     #[allow(clippy::too_many_arguments)]
     pub fn record(
         &mut self,
@@ -408,6 +468,7 @@ impl MarkerPass {
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         view: &wgpu::TextureView,
+        depth: Option<&wgpu::TextureView>,
         base: (u32, u32, u32, u32),
         target: (u32, u32),
         verts: &[MarkerVertex],
@@ -442,12 +503,23 @@ impl MarkerPass {
                     store: wgpu::StoreOp::Store,
                 },
             })],
-            depth_stencil_attachment: None,
+            depth_stencil_attachment: depth.map(|d| wgpu::RenderPassDepthStencilAttachment {
+                view: d,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
             timestamp_writes: None,
             occlusion_query_set: None,
         });
         pass.set_scissor_rect(x, y, w, h);
-        pass.set_pipeline(&self.pipeline);
+        pass.set_pipeline(if depth.is_some() {
+            &self.pipeline_depth
+        } else {
+            &self.pipeline
+        });
         pass.set_vertex_buffer(0, buf.slice(0..need));
         pass.draw(0..verts.len() as u32, 0..1);
     }

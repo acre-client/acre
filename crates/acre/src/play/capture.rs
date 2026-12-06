@@ -133,9 +133,26 @@ pub fn offline_world_shot(args: &crate::play::app::Args) -> Result<(), String> {
             );
             let mut pass = crate::markers::MarkerPass::new(&device, HEADLESS_FORMAT);
             world
-                .capture_with_depth_then(&device, &queue, &f.plan, w, h, false, |enc, view| {
-                    pass.record(&device, &queue, enc, view, f.plan.base, (w, h), &verts);
-                })
+                .capture_with_depth_then(
+                    &device,
+                    &queue,
+                    &f.plan,
+                    w,
+                    h,
+                    false,
+                    |enc, view, depth| {
+                        pass.record(
+                            &device,
+                            &queue,
+                            enc,
+                            view,
+                            Some(&depth.view),
+                            f.plan.base,
+                            (w, h),
+                            &verts,
+                        );
+                    },
+                )
                 .map(|(px, _)| px)
         }
     }

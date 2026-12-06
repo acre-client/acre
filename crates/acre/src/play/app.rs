@@ -3967,8 +3967,8 @@ impl App {
             }
             self.stages.mark("records");
         }
-        // Item EXT19: the host's world markers, over the world and under the HUD — only on a
-        // drawn world frame (no plan in portal space) and only when a host has set any.
+        // Item EXT19: the host's world markers, over the world and under the HUD, tested
+        // against the depth the world pass just left — only on a drawn world frame (no plan in portal space) and only when a host has set any.
         if let Some(plan) = plan.as_ref().filter(|_| !self.markers.is_empty()) {
             if let Some(g) = &mut self.gfx {
                 let target = (g.config.width, g.config.height);
@@ -3987,6 +3987,7 @@ impl App {
                     &g.queue,
                     &mut encoder,
                     &view,
+                    Some(&g.depth.view),
                     plan.base,
                     target,
                     &verts,
