@@ -198,6 +198,16 @@ pub enum Action {
     GroundPanelHide,
     /// `App::on_chat_command` — the chat box's own path: a slash command or a said line.
     Chat { text: String, window: u32 },
+    /// Item EXT20: `App::add_text_to_scroll` — a line shown to the player only (a host's own
+    /// messages: "[RynthNav] arrived"), through the same funnel the client's own text takes, so
+    /// the chat windows' filters, time stamps and scroll lock treat it as theirs. `chat_type` is
+    /// the client's text type (retail's `ChatType`), `window` the target pane (0 = all that take
+    /// the type).
+    ChatPrint {
+        text: String,
+        chat_type: u32,
+        window: u32,
+    },
     /// `App::set_window_visible` by element index.
     WindowVisible { window: usize, visible: bool },
     /// Leave the world and exit the client cleanly: `App::quit_from_gameplay`, the session's
@@ -264,6 +274,12 @@ pub trait Extensions {
     /// Seam 5: `OnChatCommand` step 1 — the line as typed, before the client's own
     /// command table. `true` = consumed (the client does nothing further with it).
     fn chat_line(&mut self, _text: &str, _window: u32) -> bool {
+        false
+    }
+    /// Item EXT20: every line entering `ClientSystem::AddTextToScroll` (`ui/chat.md` §3.1), before
+    /// the chat windows take it: what the player is about to read, with its text type. `true` =
+    /// eaten (no window shows it). Lines a host printed with [`Action::ChatPrint`] pass here too.
+    fn chat_text(&mut self, _text: &str, _chat_type: u32) -> bool {
         false
     }
 }

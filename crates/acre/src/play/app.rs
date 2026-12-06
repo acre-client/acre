@@ -2404,6 +2404,10 @@ impl App {
     /// scroll-lock latch read BEFORE the append, the paper re-measured, the log
     /// scrolled to its end when the latch held, else the indicator's `SetState(1)`.
     pub fn add_text_to_scroll(&mut self, text: &str, chat_type: u32, window: u32) {
+        // Item EXT20: a host sees the line first and may eat it (nothing attached: never).
+        if self.ext.chat_text(text, chat_type) {
+            return;
+        }
         let opts = crate::chatscroll::ScrollOptions {
             filter_language: self
                 .session

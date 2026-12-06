@@ -151,6 +151,11 @@ impl App {
             }
             Action::GroundPanelHide => self.ground_panel_hide(),
             Action::Chat { text, window } => self.on_chat_command(text, *window),
+            Action::ChatPrint {
+                text,
+                chat_type,
+                window,
+            } => self.add_text_to_scroll(text, *chat_type, *window),
             Action::KeepAwake => self.last_input_event = self.now(),
             Action::WindowVisible { window, visible } => self.set_window_visible(*window, *visible),
             Action::Cast { spell, target } => {
