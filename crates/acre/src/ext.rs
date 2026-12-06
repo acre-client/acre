@@ -182,6 +182,10 @@ pub enum Action {
     /// takes (`ui/panels.md` §6.10.2 item 6.2): the bit, the option-changed notice, the local
     /// side effects and the `0x0005` / `0x01A1` save. No change = nothing happens.
     SetPlayerOption { option: u32, value: bool },
+    /// Item EXT18: `Device::set_background_pace` — while the app is inactive, frames pace at
+    /// `fps` instead of retail's ~100 ms pad (`render/pipeline.md` §3.10.1.1); `None` restores
+    /// retail's pad. The active window's pacing is never changed.
+    BackgroundPace { fps: Option<u32> },
     /// `App::ground_panel_hide` — closes the open container's panel.
     GroundPanelHide,
     /// `App::on_chat_command` — the chat box's own path: a slash command or a said line.

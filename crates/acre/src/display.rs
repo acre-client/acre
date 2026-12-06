@@ -244,9 +244,21 @@ pub struct Device {
     /// while an embedded browser is visible), and this client has no embedded browser, so
     /// nothing writes it.
     forbid_full_screen_mode: bool,
+    /// **Item EXT18** — a host's background pace: while set and the app is inactive, frames
+    /// pad to this instead of retail's ~100 ms (`render/pipeline.md` §3.10.1.1). `None` (the
+    /// default) is retail's pad. A bot steering or fighting in a background window needs
+    /// more than nine frames a second; the player's own active window is never affected.
+    background_pace: Option<std::time::Duration>,
 }
 
 impl Device {
+    /// **Item EXT18** — a host asks for a background frame rate (`None` = retail's pad).
+    pub fn set_background_pace(&mut self, fps: Option<u32>) {
+        self.background_pace = fps
+            .filter(|f| *f > 0)
+            .map(|f| std::time::Duration::from_micros(1_000_000 / u64::from(f.min(240))));
+    }
+
     pub fn new() -> Device {
         Device::default()
     }
@@ -403,7 +415,14 @@ impl Device {
     /// calls it — the world's (`Client::UseTime`) and the pre-world screens' (`KeepUIAlive`) —
     /// and a focus loss, a minimise or a window drag is inactive alike.
     pub fn do_frame_sleep(&mut self) {
-        if self.inactive {
+        if let (true, Some(pace)) = (self.inactive, self.background_pace) {
+            // Item EXT18: the host's background pace in place of retail's pad.
+            if let Some(last) = self.frame_sleep_last {
+                if last.elapsed() < pace {
+                    wait_until(last + pace);
+                }
+            }
+        } else if self.inactive {
             if let Some(last) = self.frame_sleep_last {
                 if let Some(end) = inactive_pad_end(last.elapsed()) {
                     wait_until(last + end);

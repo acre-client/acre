@@ -139,6 +139,7 @@ impl App {
             Action::VendorSell(object) => self.vendor_sell_item(*object),
             Action::VendorSellAll => self.vendor_sell_all(),
             Action::SetPlayerOption { option, value } => self.set_option(*option, *value),
+            Action::BackgroundPace { fps } => self.device.set_background_pace(*fps),
             Action::VendorSellAmount { item, amount } => {
                 if !self.vendor_sell_amount(*item, *amount) {
                     return Err("no vendor open, or the item is not ours to sell");
