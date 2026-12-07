@@ -250,6 +250,9 @@ pub enum Action {
     /// Item EXT26: a meter a host built (a clone of a vitals bar) to `level` 0..1
     /// (`UIElement::OnSetAttribute(UICore_Meter_position)`).
     UiMeter { element: usize, level: f32 },
+    /// Item EXT27: resize an element a host built (`UiManager::set_box`, its children following
+    /// their anchors): a window folded to its header and opened again.
+    UiSize { element: usize, w: i32, h: i32 },
     /// Leave the world and exit the client cleanly: `App::quit_from_gameplay`, the session's
     /// log-off, then the console log's exit — the same end the chat feeder (`--chat-line`) uses.
     Quit,

@@ -217,6 +217,14 @@ impl App {
                     .gameplay
                     .set_meter_position(*element, level.clamp(0.0, 1.0));
             }
+            Action::UiSize { element, w, h } => {
+                if *element >= self.ui.gameplay.elements.len() {
+                    return Err("no such element");
+                }
+                let mut r = self.ui.gameplay.elements[*element].rect;
+                (r.w, r.h) = ((*w).max(1), (*h).max(1));
+                self.ui.gameplay.set_box(*element, r);
+            }
             Action::Cast { spell, target } => {
                 self.cast_spell(*spell, target.map(ac_types::ObjectId));
             }
