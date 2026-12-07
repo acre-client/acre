@@ -192,6 +192,12 @@ impl App {
                 }
                 self.ui.gameplay.move_to(*element, *x, *y);
             }
+            Action::UiVisible { element, visible } => {
+                if *element >= self.ui.gameplay.elements.len() {
+                    return Err("no such element");
+                }
+                self.ui.gameplay.set_visible(*element, *visible);
+            }
             Action::Cast { spell, target } => {
                 self.cast_spell(*spell, target.map(ac_types::ObjectId));
             }

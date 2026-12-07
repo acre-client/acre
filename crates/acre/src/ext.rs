@@ -227,6 +227,9 @@ pub enum Action {
     /// Item EXT23: move a window a host built to (x, y) in the gameplay canvas — its
     /// `@loadui`, the client's own layout load doing the same for its 16 windows.
     UiMove { element: usize, x: i32, y: i32 },
+    /// Item EXT24: show or hide an element a host built (`UIElement::SetVisible`): a window it
+    /// opens and closes, a row part a kind of setting doesn't use.
+    UiVisible { element: usize, visible: bool },
     /// Leave the world and exit the client cleanly: `App::quit_from_gameplay`, the session's
     /// log-off, then the console log's exit — the same end the chat feeder (`--chat-line`) uses.
     Quit,
