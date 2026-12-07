@@ -6079,6 +6079,8 @@ impl App {
     /// `loggingOff` latch — `UseTime`'s retry runs [`Self::request_log_off`] on the tick the
     /// request clears; else `RequestLogOff` now. Callers (b) and (c) of the § table.
     pub fn log_off_character(&mut self) {
+        // Item EXT29: a host's logout first, while the world can still be read.
+        self.ext_leaving_world();
         // Step 2 — one of `SaveToServer`'s two callers, **`force = false`**: the save goes out
         // only if the module is dirty (A·R82: 81 of 3,074 retail log-off episodes carry one).
         self.save_module(false);

@@ -34,6 +34,14 @@ impl App {
         }
     }
 
+    /// Item EXT29: the host's last look before the player leaves the world (the log-off or the
+    /// quit). Its actions are not run: the world is going.
+    pub fn ext_leaving_world(&mut self) {
+        let mut ext = self.ext_take();
+        ext.leaving_world(&*self);
+        self.ext = ext;
+    }
+
     /// Seam 3: one action onto the player's own path. `Err` only where the path reports a
     /// refusal by its return value; a path that prints its own refusal line returns `Ok`.
     fn perform(&mut self, action: &Action) -> Result<(), &'static str> {

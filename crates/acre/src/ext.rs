@@ -303,6 +303,11 @@ pub trait Extensions {
     fn front_tick(&mut self, _actions: &mut Vec<FrontAction>) {}
     /// Seam 3: a path refused an action (its own line already printed where it does).
     fn refused(&mut self, _action: &Action, _why: &str) {}
+    /// Item EXT29: the player is about to leave the world — the log-off (`LogOffCharacter`, the
+    /// panel's Log Off, the idle log-off) or the quit — called first, while the world can still
+    /// be read, so a host can run its own logout (a plugin's OnLogout) before the client exits.
+    /// May come more than once for one session (a log-off then the quit); a host latches.
+    fn leaving_world(&mut self, _app: &App) {}
     /// Seam 4: the gameplay tree exists; build panels under `ui.gameplay_root`.
     fn ui_built(&mut self, _ui: &mut UiEnv) {}
     /// Seam 4: a left click no client handler claimed. `true` = handled.

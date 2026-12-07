@@ -3299,6 +3299,8 @@ impl App {
     /// {…, 0}` on the world connection; A·R519, item ALLEG3) — and only then
     /// `LogOffCharacter(true)`.
     pub fn quit_from_gameplay(&mut self) {
+        // Item EXT29: a host's logout first, while the world can still be read.
+        self.ext_leaving_world();
         self.end_session_sent = true;
         self.gameplay_ui_destroyed();
         self.gameplay_ui_dtor_display();
