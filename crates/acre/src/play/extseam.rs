@@ -155,6 +155,10 @@ impl App {
                 Some(d) => d.turn_to_heading(*heading),
                 None => return Err("no player body yet"),
             },
+            Action::SetHeading { heading } => match self.driver.as_mut() {
+                Some(d) => d.set_heading(*heading),
+                None => return Err("no player body yet"),
+            },
             Action::QueryHealth(object) => {
                 // The selection's own path (`send_well_queries`): the combat model's query, then
                 // the one wire path.

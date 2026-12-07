@@ -212,6 +212,13 @@ pub enum Action {
     /// through the client's own `MoveToManager::TurnToHeading` node — the one the first-person
     /// mouse turn drives — so the server hears it as the player turning.
     TurnToHeading { heading: f32 },
+    /// Item EXT28: write the player body's heading at once (degrees, 0 = north, clockwise),
+    /// leaving every motion as it is — a run keeps running on the new heading. Not retail's
+    /// player path (its `CommandInterpreter::TurnToHeading` queues a turn node whose end stops
+    /// the body, `physics/movement.md` §3.9.5): the RynthCore plugin contract, whose plugins
+    /// steer a run by snapping the heading (RynthCore's headless host: "TurnToHeading turns at
+    /// once"). The server hears it through the ordinary position reports.
+    SetHeading { heading: f32 },
     /// Item EXT21: `Session::query_health` — ask the server for an object's health (the answer
     /// arrives as `UpdateHealth`, as for the selection's own query).
     QueryHealth(u32),

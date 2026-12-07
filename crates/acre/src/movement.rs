@@ -707,6 +707,19 @@ impl MoveDriver {
         });
     }
 
+    /// Item EXT28: the body's heading written at once (`Frame::set_heading`, `physics/frame.md`
+    /// §3.5.4), every motion left running — a host's snap steer (`Action::SetHeading`). Nothing is
+    /// sent from here: the next [`MoveDriver::frame`] reports the new orientation through the
+    /// ordinary position path. [DERIVED — host seam: the RynthCore plugin contract, not a retail
+    /// player path; retail's turn is [`MoveDriver::turn_to_heading`].]
+    pub fn set_heading(&mut self, degrees: f32) {
+        self.sim
+            .obj
+            .position
+            .frame
+            .set_heading(degrees.rem_euclid(360.0));
+    }
+
     /// The jump key going **down** (`CommenceJump`, §3.7): charge, and report the
     /// state change — §3.9 lists jump-charge start among MoveToState's triggers
     /// (§3.7.3: *"the charge posture goes to the server at once"*). `load` is the
