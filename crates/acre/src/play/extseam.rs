@@ -209,6 +209,14 @@ impl App {
                 items,
                 pick,
             } => self.host_ask_choice(*tag, prompt, items.clone(), *pick)?,
+            Action::UiMeter { element, level } => {
+                if *element >= self.ui.gameplay.elements.len() {
+                    return Err("no such element");
+                }
+                self.ui
+                    .gameplay
+                    .set_meter_position(*element, level.clamp(0.0, 1.0));
+            }
             Action::Cast { spell, target } => {
                 self.cast_spell(*spell, target.map(ac_types::ObjectId));
             }
