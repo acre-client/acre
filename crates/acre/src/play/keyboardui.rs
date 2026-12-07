@@ -97,6 +97,10 @@ pub struct KeyboardUi {
     pub save_edit: ac_ui::edit::EditState,
     /// *Overwrite {KEYMAP}?*: `(context, name)`.
     pub overwrite: Option<(u32, String)>,
+    /// Item EXT25: the Save As / Load slots are a host's (`Action::AskText` / `AskChoice`),
+    /// with its tag: the answer goes to `Extensions::dialog_answer`, not to the keymap.
+    pub host_text: Option<u32>,
+    pub host_menu: Option<u32>,
 }
 
 /// Which bottom button (indices into [`KeyboardUi::buttons`]).
@@ -646,6 +650,11 @@ impl App {
         if let Some(m) = self.kb.load.clone() {
             if m.context == context {
                 self.kb.load = None;
+                if let Some(tag) = self.kb.host_menu.take() {
+                    let ok = result == DialogResult::Yes || choice >= 0;
+                    self.ext.dialog_answer(tag, ok, "", choice);
+                    return true;
+                }
                 // The type-7 arm reads 0xAB alone, never `0x92` (`panels.md` §6.7.7 item 9 (d),
                 // A·R520 [K2] [K3]): `HandleCloseLoadKeymapDialog(index)` — an index →
                 // `gmClient::InitKeymap(name)` + `InitOptions`; −1 → nothing. OK wrote the
@@ -661,6 +670,10 @@ impl App {
         }
         if self.kb.save == Some(context) {
             self.kb.save = None;
+            if let Some(tag) = self.kb.host_text.take() {
+                self.ext.dialog_answer(tag, yes, typed, -1);
+                return true;
+            }
             if yes && !typed.is_empty() {
                 self.kb_save_keymap(typed, true);
             }
@@ -735,6 +748,68 @@ impl App {
                 self.kb.save_edit = edit;
             }
         }
+    }
+
+    /// Item EXT25: a host's text question in the Save As slot (its typing, caret and focus are
+    /// the slot's own).
+    pub(crate) fn host_ask_text(
+        &mut self,
+        tag: u32,
+        prompt: &str,
+        initial: &str,
+    ) -> Result<(), &'static str> {
+        if self.kb.save.is_some() || self.kb.load.is_some() {
+            return Err("a dialog is already open");
+        }
+        let req = DialogRequest::text_input(prompt)
+            .queued_on(KB_QUEUE)
+            .modal();
+        self.kb.save = self.kb_make_dialog(req);
+        let Some(ctx) = self.kb.save else {
+            return Err("the dialog did not open");
+        };
+        self.kb.host_text = Some(tag);
+        if let Some(mut edit) = crate::play::dialogfield::shown(&self.ui, &mut self.dialogs, ctx) {
+            if !initial.is_empty() {
+                if let Some(d) = self.dialogs.open_mut().find(|d| d.context == ctx) {
+                    d.typed = initial.to_string();
+                }
+                edit.cursor = initial.chars().count();
+                if let Some(f) = crate::play::dialogfield::field_of(&self.dialogs, ctx) {
+                    crate::play::dialogfield::write(&self.ui, &mut self.dialogs, ctx, f, &edit);
+                }
+            }
+            self.kb.save_edit = edit;
+        }
+        Ok(())
+    }
+
+    /// Item EXT25: a host's choice question in the Load slot.
+    pub(crate) fn host_ask_choice(
+        &mut self,
+        tag: u32,
+        prompt: &str,
+        items: Vec<String>,
+        pick: Option<usize>,
+    ) -> Result<(), &'static str> {
+        if self.kb.save.is_some() || self.kb.load.is_some() {
+            return Err("a dialog is already open");
+        }
+        let req = DialogRequest::menu(prompt, items.clone())
+            .queued_on(KB_QUEUE)
+            .modal();
+        let Some(ctx) = self.kb_make_dialog(req) else {
+            return Err("the dialog did not open");
+        };
+        let mut menu = DialogMenu {
+            context: ctx,
+            names: items,
+            ..Default::default()
+        };
+        self.kb_menu_build(&mut menu, pick);
+        self.kb.load = Some(menu);
+        self.kb.host_menu = Some(tag);
+        Ok(())
     }
 
     /// The open Save As dialog's field 0x2C: `(context, element)`.

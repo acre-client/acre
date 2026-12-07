@@ -230,6 +230,23 @@ pub enum Action {
     /// Item EXT24: show or hide an element a host built (`UIElement::SetVisible`): a window it
     /// opens and closes, a row part a kind of setting doesn't use.
     UiVisible { element: usize, visible: bool },
+    /// Item EXT25: the client's own ConfirmationTextInputDialog (*Done* / *Cancel*) with
+    /// `prompt`, its field holding `initial`; the answer comes back through
+    /// [`Extensions::dialog_answer`] with `tag`. One host dialog at a time; refused while the
+    /// keyboard panel's own Load / Save As dialog is open.
+    AskText {
+        tag: u32,
+        prompt: String,
+        initial: String,
+    },
+    /// Item EXT25: the client's ConfirmationMenuDialog (*OK* / *Cancel*) over `items`, `pick`
+    /// preselected; the answer's `choice` is the index (−1 = cancelled).
+    AskChoice {
+        tag: u32,
+        prompt: String,
+        items: Vec<String>,
+        pick: Option<usize>,
+    },
     /// Leave the world and exit the client cleanly: `App::quit_from_gameplay`, the session's
     /// log-off, then the console log's exit — the same end the chat feeder (`--chat-line`) uses.
     Quit,
@@ -302,6 +319,9 @@ pub trait Extensions {
     fn chat_text(&mut self, _text: &str, _chat_type: u32) -> bool {
         false
     }
+    /// Item EXT25: a dialog opened with [`Action::AskText`] / [`Action::AskChoice`] closed:
+    /// `ok` (Done / OK), the typed text (text dialogs), the chosen index (menus, −1 = none).
+    fn dialog_answer(&mut self, _tag: u32, _ok: bool, _text: &str, _choice: i32) {}
 }
 
 /// The vanilla binary's extensions: nothing attached.

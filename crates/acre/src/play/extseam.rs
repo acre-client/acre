@@ -198,6 +198,17 @@ impl App {
                 }
                 self.ui.gameplay.set_visible(*element, *visible);
             }
+            Action::AskText {
+                tag,
+                prompt,
+                initial,
+            } => self.host_ask_text(*tag, prompt, initial)?,
+            Action::AskChoice {
+                tag,
+                prompt,
+                items,
+                pick,
+            } => self.host_ask_choice(*tag, prompt, items.clone(), *pick)?,
             Action::Cast { spell, target } => {
                 self.cast_spell(*spell, target.map(ac_types::ObjectId));
             }
