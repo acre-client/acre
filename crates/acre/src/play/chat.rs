@@ -887,6 +887,7 @@ impl App {
         }
         if let Some(t) = &event.text {
             for c in t.chars() {
+                let c = crate::play::win32::typed_char(c, self.ctrl, self.alt);
                 match self.text_field_focused() {
                     Some(e) => self.text_field_char(e, c),
                     None if self.typing => self.entry_type_char(c),

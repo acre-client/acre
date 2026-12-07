@@ -686,6 +686,20 @@ mod edit_imp {
 #[cfg(windows)]
 pub use edit_imp::{caret_blink_time_ms, get_string_from_clipboard, send_string_to_clipboard};
 
+/// Item LNXCLIP2: the character a keystroke types, as `WM_CHAR` would deliver it. Windows
+/// turns Ctrl + a letter into its control character (Ctrl+V → 0x16), which
+/// `CharacterHandler` refuses (`ui/widgets.md` §4.5.4), and winit passes that through.
+/// Off Windows winit hands over the plain letter, so Ctrl+V pasted and then typed a 'v';
+/// this restores the control character (Ctrl without Alt, ASCII letters only).
+/// [DERIVED — platform: the § states Win32's `WM_CHAR` only; same characters reach the field.]
+pub fn typed_char(c: char, ctrl: bool, alt: bool) -> char {
+    if cfg!(not(windows)) && ctrl && !alt && c.is_ascii_alphabetic() {
+        char::from(c as u8 & 0x1F)
+    } else {
+        c
+    }
+}
+
 /// The `CInputManager` constructor's two queries — `ui/framework.md` §3.11.7 item 4
 /// (item KR1): `SPI_GETKEYBOARDDELAY` (0x16) and `SPI_GETKEYBOARDSPEED` (0x0A), each
 /// `None` when its query fails.
