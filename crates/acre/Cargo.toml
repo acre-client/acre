@@ -62,6 +62,11 @@ embed-resource = "3"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# Item LNXCLIP1: the clipboard off Windows (chat Ctrl+C / Ctrl+V, text fields) — Win32's
+# CF_UNICODETEXT has no portable form. Pure Rust; X11 + Wayland (data-control), macOS.
+[target.'cfg(not(windows))'.dependencies]
+arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
+
 [lib]
 name = "acre"
 path = "src/lib.rs"

@@ -1032,10 +1032,35 @@ mod imp {
     pub fn take_size_move() -> Option<bool> {
         None
     }
-    /// No OS clipboard on this platform.
-    pub fn send_string_to_clipboard(_: &Window, _: &str) {}
+    /// Item LNXCLIP1: the desktop's clipboard (X11, or Wayland through its data-control
+    /// protocol), opened on first use and held for the life of the process — on X11 the
+    /// copied text is served by its owner, so dropping the handle would drop the text.
+    /// `None` when no clipboard can be opened (no display); copy and paste then do nothing,
+    /// as before. [DERIVED — platform: the § states `Device::SendStringToClipboard` /
+    /// `GetStringFromClipboard` over Win32's `CF_UNICODETEXT` only; same text, same moments.]
+    fn clipboard() -> &'static std::sync::Mutex<Option<arboard::Clipboard>> {
+        static CLIPBOARD: std::sync::OnceLock<std::sync::Mutex<Option<arboard::Clipboard>>> =
+            std::sync::OnceLock::new();
+        CLIPBOARD.get_or_init(|| {
+            let c = arboard::Clipboard::new()
+                .map_err(|e| eprintln!("clipboard: unavailable ({e})"))
+                .ok();
+            std::sync::Mutex::new(c)
+        })
+    }
+    /// `Device::SendStringToClipboard` (item LNXCLIP1): the text replaces the clipboard's.
+    pub fn send_string_to_clipboard(_: &Window, s: &str) {
+        if let Ok(mut g) = clipboard().lock() {
+            if let Some(c) = g.as_mut() {
+                if let Err(e) = c.set_text(s) {
+                    eprintln!("clipboard: copy failed ({e})");
+                }
+            }
+        }
+    }
+    /// `Device::GetStringFromClipboard` (item LNXCLIP1): `None` when it holds no text.
     pub fn get_string_from_clipboard(_: &Window) -> Option<String> {
-        None
+        clipboard().lock().ok()?.as_mut()?.get_text().ok()
     }
 }
 
