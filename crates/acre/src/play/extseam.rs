@@ -186,6 +186,12 @@ impl App {
                 }
                 self.ui.gameplay.set_state(*element, *state);
             }
+            Action::UiMove { element, x, y } => {
+                if *element >= self.ui.gameplay.elements.len() {
+                    return Err("no such element");
+                }
+                self.ui.gameplay.move_to(*element, *x, *y);
+            }
             Action::Cast { spell, target } => {
                 self.cast_spell(*spell, target.map(ac_types::ObjectId));
             }

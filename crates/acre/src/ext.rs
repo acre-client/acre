@@ -224,6 +224,9 @@ pub enum Action {
     /// Item EXT22: `UIElement::SetState` on an element a host built: a check gem on/off, a
     /// plate button's chosen state. The state's media and sounds run as the client's own do.
     UiState { element: usize, state: u32 },
+    /// Item EXT23: move a window a host built to (x, y) in the gameplay canvas — its
+    /// `@loadui`, the client's own layout load doing the same for its 16 windows.
+    UiMove { element: usize, x: i32, y: i32 },
     /// Leave the world and exit the client cleanly: `App::quit_from_gameplay`, the session's
     /// log-off, then the console log's exit — the same end the chat feeder (`--chat-line`) uses.
     Quit,
