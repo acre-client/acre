@@ -282,6 +282,14 @@ pub enum DrawItem {
         /// §4.8.2's ancestor clip — see [`DrawItem::clip`].
         clip: Option<Rect>,
     },
+    /// **Item EXT30** — a host's canvas (`crate::canvas`): its shapes, in pixels from `rect`'s
+    /// top-left, drawn over the element's art and clipped to its box and `clip`.
+    Canvas {
+        element: u32,
+        rect: Rect,
+        items: std::sync::Arc<Vec<crate::canvas::CanvasItem>>,
+        clip: Option<Rect>,
+    },
     /// The player's own marker (`panels.md` §6.9.3): nine pixels — a plus with
     /// arms of length 2 — at `trunc(m_vecCenterPoint)`, drawn by
     /// `DrawChildren` AFTER every blip. It takes **no colour rule and no
@@ -341,6 +349,7 @@ impl DrawItem {
             | DrawItem::Text { element, .. }
             | DrawItem::Blip { element, .. }
             | DrawItem::Tinted { element, .. }
+            | DrawItem::Canvas { element, .. }
             | DrawItem::RadarCenter { element, .. }
             | DrawItem::List { element, .. }
             | DrawItem::Viewport { element, .. } => element,
@@ -378,6 +387,7 @@ impl DrawItem {
             | DrawItem::Erase { rect, clip, .. }
             | DrawItem::Text { rect, clip, .. }
             | DrawItem::Tinted { rect, clip, .. }
+            | DrawItem::Canvas { rect, clip, .. }
             | DrawItem::List { rect, clip, .. }
             | DrawItem::Viewport { rect, clip, .. } => (Some(rect), clip),
             DrawItem::Blip { clip, .. } | DrawItem::RadarCenter { clip, .. } => (None, clip),
@@ -400,6 +410,7 @@ impl DrawItem {
             | DrawItem::Text { clip, .. }
             | DrawItem::Blip { clip, .. }
             | DrawItem::Tinted { clip, .. }
+            | DrawItem::Canvas { clip, .. }
             | DrawItem::RadarCenter { clip, .. }
             | DrawItem::List { clip, .. }
             | DrawItem::Viewport { clip, .. } => clip,
@@ -426,6 +437,7 @@ impl DrawItem {
             | DrawItem::Erase { rect, clip, .. }
             | DrawItem::Text { rect, clip, .. }
             | DrawItem::Tinted { rect, clip, .. }
+            | DrawItem::Canvas { rect, clip, .. }
             | DrawItem::List { rect, clip, .. }
             | DrawItem::Viewport { rect, clip, .. } => {
                 *rect = mv(*rect);
@@ -456,6 +468,7 @@ impl DrawItem {
             | DrawItem::Erase { rect, .. }
             | DrawItem::Text { rect, .. }
             | DrawItem::Tinted { rect, .. }
+            | DrawItem::Canvas { rect, .. }
             | DrawItem::List { rect, .. }
             | DrawItem::Viewport { rect, .. }
             | DrawItem::SurfaceBegin { rect, .. } => rect,
@@ -2749,6 +2762,48 @@ fn walk_clipped_body(
         });
     }
 
+    // Item EXT30: a host's canvas — its shapes, then its labels in the small outlined font, over
+    // the element's art and children.
+    if let Some(items) = mgr.canvases.get(&idx) {
+        after_children.push(DrawItem::Canvas {
+            element: id,
+            rect,
+            items: std::sync::Arc::clone(items),
+            clip,
+        });
+        for it in items.iter() {
+            if let crate::canvas::CanvasItem::Text { at, text, rgba } = it {
+                let [r, g, b, a] = *rgba;
+                after_children.push(DrawItem::Text {
+                    element: id,
+                    rect: Rect {
+                        x: rect.x + at.0.round() as i32,
+                        y: rect.y + at.1.round() as i32,
+                        w: 320,
+                        h: 16,
+                    },
+                    text: text.clone(),
+                    style: TextStyle {
+                        font: Some(BADGE_FONT),
+                        color: u32::from_be_bytes([a, r, g, b]),
+                        h_just: crate::text::H_LEFT,
+                        v_just: crate::text::V_TOP,
+                        margins: [0; 4],
+                        outline: Some(OUTLINE_DEFAULT),
+                        one_line: true,
+                        truncate: false,
+                    },
+                    clip: Some(intersect(clip, rect)),
+                    spans: Vec::new(),
+                    scroll: 0,
+                    scroll_x: 0,
+                    selection: None,
+                    caret: None,
+                });
+            }
+        }
+    }
+
     // A bound icon (item slots; a scoped row's stat/spell icon): drawn as
     // CONTENT, over this element's chrome. A scoped element asks the scoped
     // form first (the effects rows' 0x10000129 repeats per row).
@@ -4067,6 +4122,17 @@ fn draw_item(
     match item {
         // Surfaces are opened and closed by `compose_with`, never drawn.
         DrawItem::SurfaceBegin { .. } | DrawItem::SurfaceEnd => {}
+        // Item EXT30: a host's canvas, clipped to its box and its clip.
+        DrawItem::Canvas {
+            rect, items, clip, ..
+        } => {
+            let c = intersect(*clip, *rect);
+            crate::canvas::raster(items, (rect.x, rect.y), |x, y, rgba| {
+                if c.w > 0 && c.h > 0 && x >= c.x && y >= c.y && x < c.x + c.w && y < c.y + c.h {
+                    fill_px(frame, width, height, x, y, rgba, None);
+                }
+            });
+        }
         DrawItem::Image {
             rect,
             surface,

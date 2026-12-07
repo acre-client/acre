@@ -31,6 +31,8 @@
 use crate::play::app::App;
 use crate::play::hud::UiEnv;
 use crate::Event;
+/// Item EXT30: a canvas shape (`Action::Canvas`).
+pub use ac_ui::canvas::CanvasItem;
 
 /// Which session lane delivered a blob: the login / UI queues (4 and 9), or the object
 /// queue (10). The lane is known at the handler, the exact queue is not always.
@@ -219,6 +221,14 @@ pub enum Action {
     /// steer a run by snapping the heading (RynthCore's headless host: "TurnToHeading turns at
     /// once"). The server hears it through the ordinary position reports.
     SetHeading { heading: f32 },
+    /// Item EXT30: replace a host-built element's canvas — plain shapes (rectangles, lines, dots,
+    /// circles, short labels) in its own pixels, drawn over its art (`ac_ui::canvas`); an empty
+    /// list clears it. Refused for an index outside the gameplay tree. Not retail: the host's
+    /// dungeon map and the like. [DERIVED — host seam.]
+    Canvas {
+        element: usize,
+        items: Vec<CanvasItem>,
+    },
     /// Item EXT21: `Session::query_health` — ask the server for an object's health (the answer
     /// arrives as `UpdateHealth`, as for the selection's own query).
     QueryHealth(u32),

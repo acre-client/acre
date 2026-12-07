@@ -506,6 +506,8 @@ pub struct UiManager {
     freed: Vec<usize>,
     /// **Item UH1** — drained slots a create reuses before it grows the tree.
     free: Vec<usize>,
+    /// **Item EXT30** — a host's canvas per element (index): shapes drawn over its art.
+    pub canvases: std::collections::HashMap<usize, std::sync::Arc<Vec<crate::canvas::CanvasItem>>>,
 }
 
 /// What a scrollable holds against what it shows, along ONE axis
@@ -570,6 +572,7 @@ impl ScrollArea {
 impl Default for UiManager {
     fn default() -> Self {
         UiManager {
+            canvases: Default::default(),
             registry: Default::default(),
             elements: Vec::new(),
             focus: None,
@@ -2673,6 +2676,17 @@ impl UiManager {
     ///
     /// `UpdateChild` marks the meter's WHOLE box on EVERY `0x69` write, changed or not
     /// (`widgets.md` §3.1.2, `[A8]` RUN).
+    /// **Item EXT30** — replace element `el`'s canvas (empty clears it) and mark it for the
+    /// next draw. [DERIVED — host seam: no retail element draws host vector shapes.]
+    pub fn set_canvas(&mut self, el: usize, items: Vec<crate::canvas::CanvasItem>) {
+        if items.is_empty() {
+            self.canvases.remove(&el);
+        } else {
+            self.canvases.insert(el, std::sync::Arc::new(items));
+        }
+        self.make_root_dirty_here(el);
+    }
+
     pub fn set_meter_position(&mut self, el: usize, level: f32) {
         let e = &mut self.elements[el];
         e.instance_props

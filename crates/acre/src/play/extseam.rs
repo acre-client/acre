@@ -163,6 +163,12 @@ impl App {
                 Some(d) => d.turn_to_heading(*heading),
                 None => return Err("no player body yet"),
             },
+            Action::Canvas { element, items } => {
+                if *element >= self.ui.gameplay.elements.len() {
+                    return Err("no such element in the gameplay tree");
+                }
+                self.ui.gameplay.set_canvas(*element, items.clone());
+            }
             Action::SetHeading { heading } => match self.driver.as_mut() {
                 Some(d) => d.set_heading(*heading),
                 None => return Err("no player body yet"),

@@ -20,6 +20,7 @@
 //! claims.
 
 pub mod binding;
+pub mod canvas;
 pub mod caret;
 pub mod cursor;
 pub mod dialog;
