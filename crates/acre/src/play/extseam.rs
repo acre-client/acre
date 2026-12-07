@@ -171,6 +171,21 @@ impl App {
             } => self.add_text_to_scroll(text, *chat_type, *window),
             Action::KeepAwake => self.last_input_event = self.now(),
             Action::WindowVisible { window, visible } => self.set_window_visible(*window, *visible),
+            Action::UiText { element, text } => {
+                if *element >= self.ui.gameplay.elements.len() {
+                    return Err("no such element");
+                }
+                let Some(tp) = ac_ui::draw::TextProps::from_master(&self.ui.mp) else {
+                    return Err("no text property in the master table");
+                };
+                self.ui.gameplay.set_text(*element, tp.entry, text);
+            }
+            Action::UiState { element, state } => {
+                if *element >= self.ui.gameplay.elements.len() {
+                    return Err("no such element");
+                }
+                self.ui.gameplay.set_state(*element, *state);
+            }
             Action::Cast { spell, target } => {
                 self.cast_spell(*spell, target.map(ac_types::ObjectId));
             }

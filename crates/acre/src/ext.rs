@@ -217,6 +217,13 @@ pub enum Action {
     QueryHealth(u32),
     /// `App::set_window_visible` by element index.
     WindowVisible { window: usize, visible: bool },
+    /// Item EXT22: `UIElement_Text::SetText` on an element a host built under the gameplay root
+    /// ([`Extensions::ui_built`]): its live text (a status line, a button's label), marking the
+    /// box as any text write does. Refused for an element the tree doesn't hold.
+    UiText { element: usize, text: String },
+    /// Item EXT22: `UIElement::SetState` on an element a host built: a check gem on/off, a
+    /// plate button's chosen state. The state's media and sounds run as the client's own do.
+    UiState { element: usize, state: u32 },
     /// Leave the world and exit the client cleanly: `App::quit_from_gameplay`, the session's
     /// log-off, then the console log's exit — the same end the chat feeder (`--chat-line`) uses.
     Quit,
