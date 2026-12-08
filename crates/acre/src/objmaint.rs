@@ -59,7 +59,7 @@
 //! drain in the flush table's walk — bucket `id mod 191` ascending, later-inserted first.
 
 use std::cmp::Reverse;
-use std::collections::{BTreeSet, BinaryHeap, HashMap};
+use std::collections::{BTreeSet, HashMap};
 
 /// `HashTable<unsigned long, CEnvCell*>`'s bucket count — `visible_cell_table` and
 /// `cell_flush_table` both: 191 buckets, never grown (`world/objects.md` §3.8.1 "The order
@@ -166,31 +166,74 @@ pub struct SweepCounts {
     pub player_ms: f64,
 }
 
-/// A queue entry: a due time and the id it is for. Ordered so a
-/// [`BinaryHeap`] pops the EARLIEST due first (`PQueueArray<double>`'s
-/// `RemoveMin`).
+/// A queue node: a due time and the id it is for (`PQueueArray<double>`'s 16-byte node,
+/// `world/objects.md` §3.8.1 A·R543).
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Due {
     at: f64,
     gid: u32,
 }
 
-impl Eq for Due {}
+/// `object_destruction_queue` — `AC1Legacy::PQueueArray<double>` (`world/objects.md` §3.8.1
+/// "The delete order of equal due times", A·R543): a 1-based binary min-heap whose every
+/// comparison is a strict `<` on the due time; the gid is never compared. `Insert` climbs
+/// while less than its parent; `RemoveMin` hands out node 1 and copies the LAST node into it
+/// before `_Heapify(1)`; `_Heapify` takes the left child only when less, then the right only
+/// when less than that choice. Equal due times therefore leave in the heap's own order (one
+/// lone batch: first in, then newest first) — never by gid.
+#[derive(Debug, Default)]
+struct DestroyQueue {
+    /// Node `i` (1-based) at index `i - 1`.
+    nodes: Vec<Due>,
+}
 
-impl Ord for Due {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        other
-            .at
-            .total_cmp(&self.at)
-            .then_with(|| other.gid.cmp(&self.gid))
+impl DestroyQueue {
+    fn peek(&self) -> Option<Due> {
+        self.nodes.first().copied()
+    }
+
+    fn insert(&mut self, d: Due) {
+        self.nodes.push(d);
+        let mut i = self.nodes.len();
+        while i > 1 && self.nodes[i - 1].at < self.nodes[i / 2 - 1].at {
+            self.nodes.swap(i - 1, i / 2 - 1);
+            i /= 2;
+        }
+    }
+
+    fn remove_min(&mut self) -> Option<Due> {
+        let top = self.peek()?;
+        let last = self.nodes.pop().expect("a node");
+        if !self.nodes.is_empty() {
+            self.nodes[0] = last;
+            self.heapify(1);
+        }
+        Some(top)
+    }
+
+    fn heapify(&mut self, mut i: usize) {
+        let n = self.nodes.len();
+        loop {
+            let mut pick = i;
+            let (l, r) = (2 * i, 2 * i + 1);
+            if l <= n && self.nodes[l - 1].at < self.nodes[i - 1].at {
+                pick = l;
+            }
+            if r <= n && self.nodes[r - 1].at < self.nodes[pick - 1].at {
+                pick = r;
+            }
+            if pick == i {
+                return;
+            }
+            self.nodes.swap(i - 1, pick - 1);
+            i = pick;
+        }
     }
 }
 
-impl PartialOrd for Due {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
+/// `CObjectMaint::UseTime`'s match test (A·R543): a popped node deletes only when its gid's
+/// table due time is within this of the node's (a `float` constant, read back).
+const DUE_MATCH: f64 = 0.0002;
 
 /// `CObjectMaint`'s lost-cell table and destruction queue.
 #[derive(Debug, Default)]
@@ -203,7 +246,7 @@ pub struct ObjectMaint {
     /// `object_destruction_queue`: due times. A cancel leaves its entry in the
     /// heap; [`Self::scheduled`] is the truth, and a popped entry that no
     /// longer matches it is skipped.
-    queue: BinaryHeap<Due>,
+    queue: DestroyQueue,
     /// gid → its live due time.
     scheduled: HashMap<u32, f64>,
     /// **Item FT2b** — a `ChangePosition` changed the live cells since the last frame's
@@ -358,7 +401,7 @@ impl ObjectMaint {
         let at = now + NONVISIBLE_OBJECT_DESTRUCTION_TIME;
         for g in std::iter::once(gid).chain(children.iter().copied()) {
             self.scheduled.insert(g, at);
-            self.queue.push(Due { at, gid: g });
+            self.queue.insert(Due { at, gid: g });
         }
         if children.is_empty() {
             self.kids_of.remove(&gid);
@@ -394,7 +437,7 @@ impl ObjectMaint {
     pub fn add_object_to_be_destroyed(&mut self, gid: u32, now: f64) {
         let at = now + NONVISIBLE_OBJECT_DESTRUCTION_TIME;
         self.scheduled.insert(gid, at);
-        self.queue.push(Due { at, gid });
+        self.queue.insert(Due { at, gid });
     }
 
     /// `CObjectMaint::RemoveObjectToBeDestroyed(gid)`: cancel `gid`'s scheduled delete.
@@ -456,13 +499,19 @@ impl ObjectMaint {
     /// it through `DeleteObject(gid)`.
     pub fn use_time(&mut self, now: f64) -> Vec<u32> {
         let mut out = Vec::new();
-        while let Some(top) = self.queue.peek().copied() {
-            if top.at > now {
+        // A·R543: the loop runs while node 1 is due STRICTLY before now — a node due exactly
+        // now waits for the next pass; every passed node leaves in this one call.
+        while let Some(top) = self.queue.peek() {
+            if top.at >= now {
                 break;
             }
-            self.queue.pop();
-            if self.scheduled.get(&top.gid) != Some(&top.at) {
-                // Cancelled, or re-scheduled later — a stale heap entry.
+            self.queue.remove_min();
+            if !self
+                .scheduled
+                .get(&top.gid)
+                .is_some_and(|at| (at - top.at).abs() < DUE_MATCH)
+            {
+                // Cancelled, or re-scheduled — a dead node, dropped.
                 continue;
             }
             self.scheduled.remove(&top.gid);
@@ -879,7 +928,10 @@ mod tests {
         assert_eq!(m.cell_of(1), Some(0xA9B4_0010));
         assert_eq!(m.cell_of(2), None);
         assert!(m.use_time(34.9).is_empty());
-        assert_eq!(m.use_time(35.0), vec![3, 2]);
+        // A·R543: the sweep's test is `due < now` — nothing on the pass whose clock equals the
+        // due time; then the heap's own order, which for two equal nodes alone is entry order.
+        assert!(m.use_time(35.0).is_empty());
+        assert_eq!(m.use_time(35.001), vec![3, 2]);
         assert!(!m.is_lost(2));
     }
 
@@ -907,7 +959,8 @@ mod tests {
             PositionArm::Parked
         );
         assert_eq!(m.cell_of(9), None);
-        assert_eq!(m.use_time(30.0), vec![9]);
+        assert!(m.use_time(30.0).is_empty(), "A·R543: due < now, strict");
+        assert_eq!(m.use_time(30.001), vec![9]);
     }
 
     #[test]
@@ -976,9 +1029,11 @@ mod tests {
         // Re-entered: the caller lists it at the cell its placement landed in.
         m.change_cell(1, 0xAAB4_0005);
         m.crossing(&core(&[0xA9B4]), 3.0, &mut with_kids);
-        let mut d = m.use_time(28.0);
-        d.sort();
-        assert_eq!(d, vec![1, 10, 11]);
+        assert!(m.use_time(28.0).is_empty(), "A·R543: due < now, strict");
+        // A·R543: the cancelled first schedule's three dead nodes (due 26) are still in the
+        // heap and shape it — popping them lifts 11, then 10, then 1 and sifts each back down,
+        // so the live three leave 1, 10, 11 (alone in the queue they would leave 1, 11, 10).
+        assert_eq!(m.use_time(28.001), vec![1, 10, 11]);
     }
 
     #[test]
