@@ -1474,6 +1474,17 @@ impl App {
     /// stands, one `0xF61C`, and the frame's edge consumed so no slot is rebuilt from the
     /// changed lists.
     fn send_movement_event_only(&mut self, why: &str) {
+        // Item EXT31: retail's `MovePlayer` applies a key edge at once, so the raw state this
+        // sends already carries every earlier edge. Ours applies edges once per frame
+        // (`apply_movement_keys`); an edge still pending here (a host's Forward release, then
+        // its other releases in the same frame) is applied first. Before, the stale raw state
+        // went out and the pending edge was marked applied: the body ran on after the stop
+        // (owner, 2026-12-08: RynthNav ran past Holtburg Redoubt and into a building).
+        if self.last_keys != Some((self.keys, self.typing)) {
+            if let Err(e) = self.apply_movement_keys() {
+                self.log(&format!("{why}: the pending key edge failed to apply: {e}"));
+            }
+        }
         self.last_keys = Some((self.keys, self.typing));
         let raw = self.driver.as_mut().expect(BODY).raw_state();
         let o = self
