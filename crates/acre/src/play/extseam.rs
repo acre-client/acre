@@ -337,6 +337,7 @@ impl App {
                 self.markers.lines.clone_from(lines);
                 self.markers.points.clone_from(points);
             }
+            Action::SetMarkerTriangles(t) => self.markers.triangles.clone_from(t),
             Action::GroundPanelHide => self.ground_panel_hide(),
             Action::Chat { text, window } => self.on_chat_command(text, *window),
             Action::TurnToHeading { heading } => match self.driver.as_mut() {

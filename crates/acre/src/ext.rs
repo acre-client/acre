@@ -199,6 +199,9 @@ pub enum Action {
         lines: Vec<MarkerLine>,
         points: Vec<MarkerPoint>,
     },
+    /// Item EXT33: the host's filled marker triangles (replacing the last set; empty clears),
+    /// drawn in the marker pass with the lines and points.
+    SetMarkerTriangles(Vec<MarkerTriangle>),
     /// `App::ground_panel_hide` — closes the open container's panel.
     GroundPanelHide,
     /// `App::on_chat_command` — the chat box's own path: a slash command or a said line.
@@ -516,6 +519,16 @@ pub struct MarkerLine {
     pub rgba: [u8; 4],
     pub width: f32,
     pub arrows: Option<f32>,
+}
+
+/// Item EXT33: a filled world-space triangle in `rgba` (a host's passability fill), depth-tested
+/// like the lines and clipped at the near plane.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MarkerTriangle {
+    pub a: MarkerPos,
+    pub b: MarkerPos,
+    pub c: MarkerPos,
+    pub rgba: [u8; 4],
 }
 
 /// Item EXT19: a world-space point drawn as a round dot `size` px across in `rgba`.

@@ -25,18 +25,20 @@ use ac_types::frame::F_EPSILON;
 use ac_types::position::Position;
 use glam::{Mat4, Vec2, Vec3, Vec4};
 
-use crate::ext::{MarkerLine, MarkerPoint, MarkerPos};
+use crate::ext::{MarkerLine, MarkerPoint, MarkerPos, MarkerTriangle};
 
 /// The host's current markers (a full replacement per `SetMarkers`).
 #[derive(Debug, Clone, Default)]
 pub struct Markers {
     pub lines: Vec<MarkerLine>,
     pub points: Vec<MarkerPoint>,
+    /// Item EXT33: filled triangles.
+    pub triangles: Vec<MarkerTriangle>,
 }
 
 impl Markers {
     pub fn is_empty(&self) -> bool {
-        self.lines.is_empty() && self.points.is_empty()
+        self.lines.is_empty() && self.points.is_empty() && self.triangles.is_empty()
     }
 }
 
@@ -196,6 +198,24 @@ fn in_front(c: Vec4) -> bool {
     c.z >= 0.0 && c.w >= F_EPSILON
 }
 
+/// Item EXT33: a render-space polygon cut to the half-space `z(p) >= 0` (Sutherland-Hodgman;
+/// `z` is linear in render space, as clip space is).
+fn clip_polygon(poly: &[Vec3], z: impl Fn(Vec3) -> f32) -> Vec<Vec3> {
+    let mut out = Vec::with_capacity(poly.len() + 2);
+    for i in 0..poly.len() {
+        let (p, q) = (poly[i], poly[(i + 1) % poly.len()]);
+        let (zp, zq) = (z(p), z(q));
+        if zp >= 0.0 {
+            out.push(p);
+        }
+        if (zp >= 0.0) != (zq >= 0.0) {
+            let t = zp / (zp - zq);
+            out.push(p + (q - p) * t);
+        }
+    }
+    out
+}
+
 /// A clip-space segment cut to the near plane `z = 0` (§3.4's `[0, 1]` depth): both ends
 /// in front = unchanged; both behind = `None`; one behind = that end moved onto the plane.
 pub fn clip_segment(a: Vec4, b: Vec4) -> Option<(Vec4, Vec4)> {
@@ -268,6 +288,22 @@ impl Builder {
             half,
             rgba,
         );
+    }
+
+    /// A filled screen triangle: no edge softening (the shader's coverage is 1 at the centre
+    /// of a huge radius).
+    fn fill(&mut self, v: [(Vec2, f32); 3], rgba: [f32; 4]) {
+        if v.iter().any(|(p, _)| !p.is_finite()) {
+            return;
+        }
+        for (p, z) in v {
+            self.out.push(MarkerVertex {
+                pos: self.ndc(p, z),
+                local: [0.0, 0.0],
+                radius: 1.0e6,
+                rgba,
+            });
+        }
     }
 
     /// A round dot `radius` px, in a square one px larger.
@@ -351,6 +387,32 @@ pub fn build(view: &MarkerView<'_>, target: (u32, u32), markers: &Markers) -> Ve
             let tip = s + dir * h * 0.6;
             b.line((s - dir * h * 0.6 + n * h, z), (tip, z), l.width, rgba);
             b.line((s - dir * h * 0.6 - n * h, z), (tip, z), l.width, rgba);
+        }
+    }
+    // Item EXT33: filled triangles, each cut to the near plane (`z = 0` in clip space, linear in
+    // render space) and fanned. [DERIVED — host seam: EXT33, RynthCore's Nav3DAddTriangle fill;
+    // no retail path draws a host triangle.]
+    for t in &markers.triangles {
+        let rgba = colour(t.rgba);
+        let (Some(pa), Some(pb), Some(pc)) = (
+            view.render_point(t.a),
+            view.render_point(t.b),
+            view.render_point(t.c),
+        ) else {
+            continue;
+        };
+        let poly = clip_polygon(&[pa, pb, pc], |p| view.clip(p).z);
+        if poly.len() < 3 {
+            continue;
+        }
+        let at = |p: Vec3| {
+            let mut c = view.clip(p);
+            c.w = c.w.max(F_EPSILON);
+            (view.screen(c), view.depth(p))
+        };
+        let first = at(poly[0]);
+        for w in poly[1..].windows(2) {
+            b.fill([first, at(w[0]), at(w[1])], rgba);
         }
     }
     for p in &markers.points {
