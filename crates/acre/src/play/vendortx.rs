@@ -73,7 +73,7 @@ impl App {
     }
 
     /// One shop event out: the send, `RecordRequest(vendor, IR_SHOP_EVENT)`, one busy count.
-    fn vendor_send(&mut self, action: VendorAction, what: &str) -> bool {
+    pub(crate) fn vendor_send(&mut self, action: VendorAction, what: &str) -> bool {
         match self.session.send_vendor_action(&action) {
             Ok(step) => {
                 let _ = self.emit(&step);

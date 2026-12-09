@@ -262,6 +262,12 @@ pub enum Action {
     /// Item EXT33: the busy count to 0 (RynthCore's ForceResetBusyCount and its stuck-count
     /// watchdog).
     ResetBusyCount,
+    /// Item EXT33: one shop event through the client's own sender (`gmVendorUI::SendShopEvent`,
+    /// `messages-outbound.md` §3.15: `0x005F` Buy / `0x0060` Sell, `RecordRequest(vendor,
+    /// IR_SHOP_EVENT)` and the busy count), with the host's own list — RynthCore's VendorBuy /
+    /// VendorSell, which fill the list the Buy All / Sell All buttons fill. Refused when nothing
+    /// was sent.
+    SendShopEvent(ac_proto::vendor::VendorAction),
     /// Item EXT33: `CM_Movement::Event_Jump_NonAutonomous` — `0xF7C9 {f32 extent}` sent as it is
     /// (`messages-outbound.md` §3.5.4; no local jump), extent clamped to 0..1.
     JumpNonAutonomous { extent: f32 },

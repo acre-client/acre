@@ -474,6 +474,13 @@ impl App {
                 let _ = self.emit(&step);
                 self.log(&format!("-> {a:?} (host, bare, EXT33)"));
             }
+            Action::SendShopEvent(a) => {
+                // [DERIVED — host seam: EXT33, the shop event with the host's own list (RynthCore's
+                // VendorBuy / VendorSell); the player's are the panel's staged Buy / Sell lists.]
+                if !self.vendor_send(a.clone(), "shop event (host, EXT33)") {
+                    return Err("the shop event was not sent");
+                }
+            }
             Action::ResetBusyCount => {
                 let n = self.session.reset_busy_count();
                 self.log(&format!(
