@@ -169,6 +169,8 @@ impl App {
                 }
                 self.ui.gameplay.set_canvas(*element, items.clone());
             }
+            Action::HostDraw(frame) => self.host_draw.frame = Some(frame.clone()),
+            Action::HostTexture(t) => self.host_draw.pending.push(t.clone()),
             Action::SetHeading { heading } => match self.driver.as_mut() {
                 Some(d) => d.set_heading(*heading),
                 None => return Err("no player body yet"),

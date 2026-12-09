@@ -28,6 +28,9 @@
 //!
 //! Navigation and storage are the host's; a headless mode is a later item.
 
+/// Item EXT32: a host's 2-D draw lists and their textures (`Action::HostDraw`,
+/// `Action::HostTexture`).
+pub use crate::hostdraw::{HostCmd, HostDrawData, HostTexture, HostVertex};
 use crate::play::app::App;
 use crate::play::hud::UiEnv;
 use crate::Event;
@@ -229,6 +232,14 @@ pub enum Action {
         element: usize,
         items: Vec<CanvasItem>,
     },
+    /// Item EXT32: replace the host's 2-D frame — textured, coloured triangles in screen pixels,
+    /// clipped per command, drawn over the HUD every frame until the next one (`crate::hostdraw`;
+    /// Dear ImGui's draw data shape: the RynthCore plugin contract's windows). An empty frame
+    /// draws nothing. Not retail. [DERIVED — host seam.]
+    HostDraw(std::sync::Arc<HostDrawData>),
+    /// Item EXT32: make, replace (same id) or drop (empty pixels) a texture the host's 2-D frame
+    /// draws with. [DERIVED — host seam.]
+    HostTexture(HostTexture),
     /// Item EXT21: `Session::query_health` — ask the server for an object's health (the answer
     /// arrives as `UpdateHealth`, as for the selection's own query).
     QueryHealth(u32),

@@ -60,6 +60,7 @@ pub mod entry;
 pub mod ext;
 pub mod flow;
 pub mod frametime;
+pub mod hostdraw;
 pub mod inq;
 pub mod install;
 pub mod items;

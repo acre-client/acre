@@ -988,6 +988,8 @@ pub struct Gfx {
     pub pending_client: Option<crate::play::resolution::PendingClient>,
     /// Item EXT19: the host markers' pass, made the first frame a marker is drawn.
     pub markers: Option<crate::markers::MarkerPass>,
+    /// Item EXT32: the host's 2-D pass, made the first frame the host draws.
+    pub host_draw: Option<crate::hostdraw::HostDrawPass>,
 }
 
 // -------------------------------------------------------------------------------------
@@ -1219,6 +1221,8 @@ pub struct App {
     /// Item EXT19: the host's world markers (`Action::SetMarkers`), drawn over the 3-D view
     /// each frame by `crate::markers`. Empty for a player: nothing is drawn.
     pub markers: crate::markers::Markers,
+    /// Item EXT32: the host's 2-D frame and textures (`Action::HostDraw` / `HostTexture`).
+    pub host_draw: crate::hostdraw::HostDraw,
     /// `panels.md` §5.4.6 (A·R47 — board defect 51a): which chat window's
     /// entry is open while [`App::typing`] is set.
     ///
@@ -3002,6 +3006,7 @@ impl App {
             ui,
             pending_client: carry.pending_client,
             markers: None,
+            host_draw: None,
         });
         // Item LNXRES2 (off Windows only; a no-op on Windows): the Resolution list from the
         // window's monitor, now that there is a window — or at the first `Resized` if it
@@ -4012,6 +4017,32 @@ impl App {
             &|el| self.viewport_doll(el),
         );
         self.stages.mark("record-hud");
+        // Item EXT32: the host's 2-D frame, over the HUD and under the brightness ramp.
+        let host_pending = std::mem::take(&mut self.host_draw.pending);
+        let host_frame = self.host_draw.frame.clone().filter(|f| !f.is_empty());
+        if !host_pending.is_empty() || host_frame.is_some() {
+            if let Some(g) = &mut self.gfx {
+                let format = Overlay::target_format(g.config.format);
+                let device = &g.device;
+                let pass = g
+                    .host_draw
+                    .get_or_insert_with(|| crate::hostdraw::HostDrawPass::new(device, format));
+                for t in &host_pending {
+                    pass.upload(&g.device, &g.queue, t);
+                }
+                if let Some(f) = host_frame.as_deref() {
+                    pass.record(
+                        &g.device,
+                        &g.queue,
+                        &mut encoder,
+                        &hud_view,
+                        (g.config.width, g.config.height),
+                        f,
+                    );
+                }
+            }
+        }
+        let Some(g) = &self.gfx else { return };
         // `render/pipeline.md` §3.10.7 / ADR 0005 D5: the brightness ramp, last.
         if let (Some(b), Some(pass)) = (self.gamma_ramp, self.gamma_pass.as_mut()) {
             pass.record(
@@ -4738,6 +4769,7 @@ pub fn build_app(
         typing: false,
         host_keys: [false; 3],
         markers: crate::markers::Markers::default(),
+        host_draw: Default::default(),
         chat_window: MAIN_CHAT_WINDOW_ID,
         draft: String::new(),
         chat: crate::play::chat::ChatState::new(use_turbine_chat),
