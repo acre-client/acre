@@ -251,6 +251,17 @@ pub enum Action {
     /// four sites send it when something is outstanding; a host's cancel sends it whenever asked,
     /// as RynthCore's does, and leaves the client's combat state to the server's answer.
     CancelAttack,
+    /// Item EXT33: an item message sent as it is — the bare `CM_Inventory` sender (`0x0019`,
+    /// `0x001A`, `0x0054`, `0x0195` …), BELOW `IsPlayerReadyToMakeInventoryRequest`'s
+    /// one-at-a-time gate (`messages-outbound.md` §3.8.10), as RynthCore's calls are: no gate
+    /// consulted or armed, no resolver, no selection change.
+    SendItem(ac_proto::items::ItemAction),
+    /// Item EXT33: a combat message sent as it is (`CM_Combat`, §3.9): RynthCore's attacks with
+    /// the plugin's own power, no attack-key path.
+    SendCombat(ac_proto::combat::CombatAction),
+    /// Item EXT33: the busy count to 0 (RynthCore's ForceResetBusyCount and its stuck-count
+    /// watchdog).
+    ResetBusyCount,
     /// Item EXT33: `CM_Movement::Event_Jump_NonAutonomous` — `0xF7C9 {f32 extent}` sent as it is
     /// (`messages-outbound.md` §3.5.4; no local jump), extent clamped to 0..1.
     JumpNonAutonomous { extent: f32 },

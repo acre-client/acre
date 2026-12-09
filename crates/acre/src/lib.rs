@@ -3486,6 +3486,12 @@ impl Session {
         self.use_busy
     }
 
+    /// Item EXT33: a host's reset of the busy count (RynthCore's ForceResetBusyCount, its stuck
+    /// count watchdog): to 0 at once; returns how many units it dropped.
+    pub fn reset_busy_count(&mut self) -> u32 {
+        std::mem::take(&mut self.use_busy)
+    }
+
     /// `ClientUISystem::IncrementBusyCount` @0x164870 — the ONE UI busy counter
     /// the use, vendor and examine paths all move ([`Session::use_busy`] is it).
     /// The examine path raises it only when no appraisal was outstanding

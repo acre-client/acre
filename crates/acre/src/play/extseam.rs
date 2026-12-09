@@ -457,6 +457,29 @@ impl App {
                 }
             }
             Action::AmbientFloor(rgb) => self.host_ambient_floor = *rgb & 0x00FF_FFFF,
+            Action::SendItem(a) => {
+                // [DERIVED — host seam: EXT33, the bare CM_Inventory sender below §3.8.10's gate,
+                // as RynthCore calls it; the player's item paths all pass the gate.]
+                let step = self
+                    .session
+                    .send_action(&ac_proto::outbound::ActionPayload::Item(a.clone()));
+                let _ = self.emit(&step);
+                self.log(&format!("-> {a:?} (host, bare, EXT33)"));
+            }
+            Action::SendCombat(a) => {
+                // [DERIVED — host seam: EXT33, the bare CM_Combat sender with the host's own
+                // power (RynthCore's MeleeAttack / MissileAttack / NativeAttack); the player's
+                // attack is the height key and the power bar.]
+                let step = self.session.send_combat_action(a);
+                let _ = self.emit(&step);
+                self.log(&format!("-> {a:?} (host, bare, EXT33)"));
+            }
+            Action::ResetBusyCount => {
+                let n = self.session.reset_busy_count();
+                self.log(&format!(
+                    "busy count reset by the host: {n} dropped (EXT33)"
+                ));
+            }
             Action::CancelAttack => {
                 // [DERIVED — host seam: EXT33, RynthCore's cancel sends 0x01B7 whenever asked; the
                 // client's own four sites send it only with something outstanding (§3.9.5).]
