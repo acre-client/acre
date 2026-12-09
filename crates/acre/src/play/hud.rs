@@ -4674,7 +4674,13 @@ impl App {
     pub fn radar_tick(&mut self) {
         let selected_id = self.selected.as_ref().map(|(g, _)| *g);
         if self.radar_use_time() {
-            let blips = self.radar_draw_objects(selected_id);
+            // Item EXT33: a host that draws its own radar suppresses `DrawObjects` whole: no
+            // blip, so nothing to pick or name under the cursor.
+            let blips = if self.host_radar_suppressed {
+                Vec::new()
+            } else {
+                self.radar_draw_objects(selected_id)
+            };
             self.update_radar_under_mouse(&blips);
             self.radar_blips = blips;
         }
@@ -5021,7 +5027,7 @@ impl App {
             // `DrawBlip`'s `m_bRadarBlank` early-out: no blip draws; the pick above
             // already latched (item SN4). [DERIVED — declared, RD2 4] another mark over the
             // radar box repaints the last paint's blips; retail re-runs `DrawObjects` in it.
-            blips: if self.radar_blank {
+            blips: if self.radar_blank || self.host_radar_suppressed {
                 Vec::new()
             } else {
                 self.radar_blips.clone()

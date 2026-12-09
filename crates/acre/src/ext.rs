@@ -248,6 +248,28 @@ pub enum Action {
     /// four sites send it when something is outstanding; a host's cancel sends it whenever asked,
     /// as RynthCore's does, and leaves the client's combat state to the server's answer.
     CancelAttack,
+    /// Item EXT33: `CM_Movement::Event_Jump_NonAutonomous` — `0xF7C9 {f32 extent}` sent as it is
+    /// (`messages-outbound.md` §3.5.4; no local jump), extent clamped to 0..1.
+    JumpNonAutonomous { extent: f32 },
+    /// Item EXT33: release a charged jump with a chosen motion (RynthCore's LaunchJumpWithMotion);
+    /// refused with no charge pending.
+    JumpWithMotion {
+        shift: bool,
+        forward: bool,
+        backward: bool,
+        left: bool,
+        right: bool,
+    },
+    /// Item EXT33: remove an object from this client as a server `0xF747` would (the session's
+    /// delete, then the same teardown and the host's delete notice). The server's next create
+    /// brings a real object back.
+    RemoveObject(u32),
+    /// Item EXT33: the client's radar draws (and picks) no blip while true.
+    SuppressRadarBlips(bool),
+    /// Item EXT33: the floaty power bar hears no notice while true (hidden when set).
+    SuppressPowerBar(bool),
+    /// Item EXT33: a per-channel floor under the world ambient light, `0x00RRGGBB` (0 = none).
+    AmbientFloor(u32),
     /// Item EXT33: `gmSalvageUI::OpenSalvagePanel(tool)` (`ui/panels.md` §6.34.1) — the panel shown
     /// on the ust, nothing sent.
     SalvageOpen(u32),

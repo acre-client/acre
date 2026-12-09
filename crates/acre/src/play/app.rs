@@ -1277,6 +1277,18 @@ pub struct App {
     /// `ClientUISystem::m_bRadarBlank` (`ui/panels.md` §6.9.2) — `0xEA60`'s arm 6 sets it,
     /// every other fog arm clears it (item SN4).
     pub radar_blank: bool,
+    /// Item EXT33: a host draws its own radar (RynthCore's SetRadarSuppressed): no blip is drawn
+    /// or picked. Separate from [`App::radar_blank`], which the server's fog owns.
+    pub host_radar_suppressed: bool,
+    /// Item EXT33: a host hides the power bar (RynthCore's SetPowerbarSuppressed): the floaty
+    /// `gmPowerbarUI` hears no notice; the combat model's build and the combat panel's meter run on.
+    pub host_powerbar_suppressed: bool,
+    /// Item EXT33: a host's per-channel floor under the world ambient light (0x00RRGGBB, 0 none;
+    /// RynthCore's SetAmbientLightFloor). Applied to the frame's sky ambient after `sky_of`.
+    pub host_ambient_floor: u32,
+    /// Item EXT33: the last drawn frame's ambient, as the client asked for it and as drawn after
+    /// the host's floor (0xFFRRGGBB each); `None` before the first world frame.
+    pub ambient_drawn: Option<(u32, u32)>,
     /// The harness's own lines ([`App::log`]): the console's, never a pane's — no
     /// spec sentence puts them in a chat window. A probe reads them here.
     pub harness_lines: Vec<String>,
@@ -3808,7 +3820,10 @@ impl App {
         // updated, no world is culled or drawn and no pick is answered. So no plan is
         // taken on a tunnel frame; what a drawn frame leaves (the drawn cells, the
         // selected-in-view store, `view_proj`) stands until the world draws again.
-        let plan = tunnel_view.is_none().then(|| self.world_plan());
+        let mut plan = tunnel_view.is_none().then(|| self.world_plan());
+        if let Some(p) = plan.as_mut() {
+            self.apply_host_ambient_floor(&mut p.sky);
+        }
         // The visibility walk is INSIDE `world_plan` now, so its mark moves with
         // it. `degrades` and `uniforms` moved further, into `WorldGpu::record`,
         // and are marked at its call site below — all four of the frame-cadence
@@ -4796,6 +4811,10 @@ pub fn build_app(
         ambient_regions: Vec::new(),
         ambient_cell: 0,
         radar_blank: false,
+        host_radar_suppressed: false,
+        host_powerbar_suppressed: false,
+        host_ambient_floor: 0,
+        ambient_drawn: None,
         harness_lines: Vec::new(),
         selected: None,
         vivid_target: 0,

@@ -2102,6 +2102,66 @@ impl App {
     /// release like the run rate is asked at a re-apply. **Item PB3** — a failed inquiry
     /// (no stamina record, no SkillBase) is NOT skill 0 (`movement.md` §3.7.2, A·R375 #266):
     /// it answers no skill, and `get_jump_v_z` gives 0.0.
+    /// Item EXT33: a charged jump released with a chosen motion — RynthCore's
+    /// LaunchJumpWithMotion (UtilityBelt's Jumper): the forward / sidestep commands and speeds
+    /// written straight into the body's interpreted state (no MoveToState), the player's own
+    /// release ([`Self::do_jump`], whose velocity reads that state), then the channels it wrote
+    /// cleared (forward back to Ready, sidestep to 0). Speeds are RynthCore's: forward `max/4`
+    /// (shift 1.0), backward `-0.65 · max/4` (shift -1.0), sidestep `1.248 · max/4` (halved on
+    /// shift, at most 3.0). `false` with no body or no charge pending.
+    pub(crate) fn host_jump_with_motion(
+        &mut self,
+        shift: bool,
+        forward: bool,
+        backward: bool,
+        left: bool,
+        right: bool,
+    ) -> bool {
+        use ac_physics::command::command::{READY, RUN_FORWARD, SIDE_STEP_RIGHT, WALK_FORWARD};
+        if !self.session.combat().jump_pending() {
+            return false;
+        }
+        let Some(d) = self.driver.as_mut() else {
+            return false;
+        };
+        // [DERIVED — host seam: EXT33, RynthCore's LaunchJumpWithMotion writes the motion
+        // interpreter's fields directly; no retail player path sets a jump's motion so.]
+        let num = ac_physics::rates::max_speed(d.sim.obj.inq_run_rate()) / 4.0;
+        let st = &mut d.sim.obj.interpreted;
+        if forward {
+            st.forward_command = RUN_FORWARD;
+            st.forward_speed = if shift { 1.0 } else { num };
+        } else if backward {
+            st.forward_command = WALK_FORWARD;
+            st.forward_speed = if shift { -1.0 } else { -0.65 * num };
+        } else {
+            st.forward_command = READY;
+        }
+        if left || right {
+            let mut s = num * 1.248;
+            if shift {
+                s *= 0.5;
+            }
+            let s = s.min(3.0);
+            st.sidestep_command = SIDE_STEP_RIGHT;
+            st.sidestep_speed = if right { s } else { -s };
+        } else {
+            st.sidestep_command = 0;
+        }
+        st.turn_command = 0;
+        self.do_jump();
+        if let Some(d) = self.driver.as_mut() {
+            let st = &mut d.sim.obj.interpreted;
+            if left || right {
+                st.sidestep_command = 0;
+            }
+            if forward || backward {
+                st.forward_command = READY;
+            }
+        }
+        true
+    }
+
     fn jump_inputs(&mut self) -> (f32, Option<f32>) {
         let default = ac_object::PropertyStore::default();
         let q = crate::inq::Qualities {
@@ -2267,6 +2327,11 @@ impl App {
         &mut self,
         notices: impl IntoIterator<Item = ac_combat::PowerBarNotice>,
     ) {
+        // Item EXT33: a host hiding the power bar — gmPowerbarUI hears nothing. [DERIVED — host seam:
+        // EXT33, RynthCore's SetPowerbarSuppressed no-ops the bar's three notices.]
+        if self.host_powerbar_suppressed {
+            return;
+        }
         let combat_mode = self.session.combat().combat_mode();
         let notices: Vec<ac_combat::PowerBarNotice> = notices.into_iter().collect();
         // §6.11.3.1: `RecvNotice_BeginPowerbar`'s advanced-melee arm —

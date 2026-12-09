@@ -42,6 +42,27 @@ impl App {
         self.ext = ext;
     }
 
+    /// Item EXT33: the host's ambient floor over the frame's sky ambient (per channel, the larger
+    /// of the two), and the pair recorded for [`App::ambient_drawn`]. A floor of 0 leaves the
+    /// client's value bit-exact.
+    pub(crate) fn apply_host_ambient_floor(&mut self, sky: &mut ac_render::statics::SkyParams) {
+        let pack = |c: [f32; 3]| {
+            let b = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u32);
+            0xFF00_0000 | (b[0] << 16) | (b[1] << 8) | b[2]
+        };
+        let client = pack(sky.ambient);
+        let f = self.host_ambient_floor;
+        if f != 0 {
+            // [DERIVED — host seam: EXT33, a floor under the world ambient (RynthCore's
+            // SetAmbientLightFloor); retail draws D3DRS_AMBIENT as the client sets it.]
+            let floor = [(f >> 16) & 0xFF, (f >> 8) & 0xFF, f & 0xFF].map(|b| b as f32 / 255.0);
+            for (a, fl) in sky.ambient.iter_mut().zip(floor) {
+                *a = a.max(fl);
+            }
+        }
+        self.ambient_drawn = Some((client, pack(sky.ambient)));
+    }
+
     /// Item EXT33: a world point (`objcell`, cell-local `origin`) on the screen, in window pixels,
     /// projected as the markers project (`markers::MarkerView::project`, the last drawn frame's
     /// viewer, matrix and 3-D viewport); `None` before a world frame or behind the eye.
@@ -383,6 +404,58 @@ impl App {
                     t.amount()
                 ));
             }
+            Action::JumpNonAutonomous { extent } => {
+                // [DERIVED — host seam: EXT33, the non-autonomous jump sent as RynthCore's
+                // JumpNonAutonomous does; the client's own jump is the autonomous JumpPack.]
+                let step = self.session.send_action(
+                    &ac_proto::outbound::ActionPayload::JumpNonAutonomous {
+                        extent: extent.clamp(0.0, 1.0),
+                    },
+                );
+                let _ = self.emit(&step);
+                self.log(&format!("-> Jump_NonAutonomous {extent:.2} (host, EXT33)"));
+            }
+            Action::JumpWithMotion {
+                shift,
+                forward,
+                backward,
+                left,
+                right,
+            } => {
+                if !self.host_jump_with_motion(*shift, *forward, *backward, *left, *right) {
+                    return Err("no jump charge pending");
+                }
+            }
+            Action::RemoveObject(gid) => {
+                // [DERIVED — host seam: EXT33, a local delete of an object the server stopped
+                // talking about (RynthCore's RemoveClientObject); retail deletes only on 0xF747.]
+                if self.session.object(*gid).is_none() {
+                    return Err("no such object");
+                }
+                let ev = self.session.delete_object(*gid);
+                let step = crate::Step {
+                    events: vec![ev],
+                    ..Default::default()
+                };
+                self.log(&format!("object {gid:#010x} removed locally (host, EXT33)"));
+                if self.net_step(step).is_err() {
+                    return Err("the local delete's step failed");
+                }
+            }
+            Action::SuppressRadarBlips(on) => {
+                // [DERIVED — host seam: EXT33, the client's radar blips hidden while a host draws
+                // its own (RynthCore's SetRadarSuppressed).]
+                self.host_radar_suppressed = *on;
+            }
+            Action::SuppressPowerBar(on) => {
+                self.host_powerbar_suppressed = *on;
+                if *on {
+                    if let Some(root) = self.ui.power_bar.as_ref().map(|pb| pb.root) {
+                        self.ui.gameplay.set_visible(root, false);
+                    }
+                }
+            }
+            Action::AmbientFloor(rgb) => self.host_ambient_floor = *rgb & 0x00FF_FFFF,
             Action::CancelAttack => {
                 // [DERIVED — host seam: EXT33, RynthCore's cancel sends 0x01B7 whenever asked; the
                 // client's own four sites send it only with something outstanding (§3.9.5).]
