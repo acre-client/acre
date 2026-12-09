@@ -1637,6 +1637,10 @@ pub struct KnownObject {
     /// `_pet_owner` — `ui/panels.md` §6.1.2's arm 1 and `ObjectIsAttackable`'s pet
     /// test (item D3). `None` when the descriptor carried none.
     pub pet_owner: Option<u32>,
+    /// `_burden` (`messages-inbound.md` §3.7.5 field 23). Item EXT33: kept for a host, which
+    /// reads it as the burden property; nothing of the client's reads it. `None` when the
+    /// descriptor carried none.
+    pub burden: Option<u16>,
     /// Item HB1 — the housing barrier's three weenie fields (`physics/collision.md`
     /// §3.16.2): `_pscript` (`+0x11C`; create field 22, `0x02D8` DataID 44), 0 =
     /// `PS_Invalid`.
@@ -3688,6 +3692,7 @@ impl Session {
                     hook_item_types: desc.hook_item_types.unwrap_or(0),
                     monarch: desc.monarch,
                     pet_owner: desc.pet_owner,
+                    burden: desc.burden,
                     pscript: desc.pscript.unwrap_or(0),
                     house_owner_iid: desc.house_owner_iid.unwrap_or(0),
                     house_restrictions: desc.house_restrictions.clone(),
@@ -7653,6 +7658,7 @@ impl Session {
                 hook_item_types: oc.weenie.hook_item_types.unwrap_or(0),
                 monarch: oc.weenie.monarch,
                 pet_owner: oc.weenie.pet_owner,
+                burden: oc.weenie.burden,
                 // Item HB1 (§3.16.2): fields 22 / 26 / 27 of the create — a fresh
                 // stamper with them (`stamps` above), so the first `0x0248` is
                 // accepted whatever its sequence.

@@ -655,6 +655,9 @@ pub struct PublicWeenieDesc {
     /// Field 24 (`0x1000000`): `_workmanship`, a float — a salvage bag's average workmanship,
     /// an item's quality (item EXT14: the host combines bags by workmanship band).
     pub workmanship: Option<f32>,
+    /// Field 23 (`0x200000`): `_burden`, a u16 (`messages-inbound.md` §3.7.5, the enum-name
+    /// erratum: not VendorClassID). Item EXT33: a host reads it as the burden property.
+    pub burden: Option<u16>,
     /// `house_owner_iid` (header bit `0x2000000`, field 26) — the owner of a
     /// house object; `CanMoveInto` admits everyone when it is 0 (§3.16.3).
     pub house_owner_iid: Option<u32>,
@@ -727,9 +730,9 @@ impl PublicWeenieDesc {
         let pscript = if h(0x8000000) { Some(r.u16()?) } else { None };
         // workmanship (enum-name erratum: not RadarDistance) — retained (item EXT14).
         let workmanship = if h(0x1000000) { Some(r.f32()?) } else { None };
-        if h(0x200000) {
-            r.u16()?; // burden (enum-name erratum: not VendorClassID)
-        }
+        // burden (enum-name erratum: not VendorClassID) — retained (item EXT33: a host reads it
+        // as the item's burden property).
+        let burden = if h(0x200000) { Some(r.u16()?) } else { None };
         let spell_id = if h(0x400000) { Some(r.u16()?) } else { None };
         let house_owner_iid = if h(0x2000000) { Some(r.u32()?) } else { None };
         // Field 27: `RestrictionDB` — `net/messages-inbound.md` §3.18.6's layout,
@@ -802,6 +805,7 @@ impl PublicWeenieDesc {
             pet_owner,
             pscript,
             workmanship,
+            burden,
             house_owner_iid,
             house_restrictions,
             hook_item_types,

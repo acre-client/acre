@@ -1793,6 +1793,10 @@ impl App {
             // `ClientUISystem::Handle_Character__ConfirmationRequest` type 1 →
             // `SendNotice_SwearAllegianceRequest(name, context)` (`panels.md` §6.5.2 item 6,
             // `types/enums.md` §10.5), and `0x0276`'s abort (§6.5.2 item 5) — item AL1.
+            // Item EXT33: a host may answer the question first; then no dialog opens.
+            Event::Interact { event, .. }
+                if matches!(event.as_ref(), InteractEvent::ConfirmationRequest { kind, context, text }
+                    if self.host_answers_confirmation(*kind, *context, &text.text())) => {}
             Event::Interact { event, .. } => match event.as_ref() {
                 InteractEvent::ConfirmationRequest {
                     kind,

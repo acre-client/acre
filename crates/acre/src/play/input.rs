@@ -1216,7 +1216,7 @@ impl App {
     /// not consume — every one this client has no handler for: the emotes, the
     /// combat-mode verbs, `SystemKeys` — goes to §3.11.4's fan-out, §3.16.2's
     /// `key_press_event`, which names it.
-    fn deliver_action(&mut self, map: u32, action: u32, start: bool) {
+    pub(crate) fn deliver_action(&mut self, map: u32, action: u32, start: bool) {
         use input_map::*;
         match map {
             CAMERA_CONTROLS | CAMERA_ALTERNATE_CONTROLS => {

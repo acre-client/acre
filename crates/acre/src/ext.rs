@@ -243,6 +243,53 @@ pub enum Action {
     /// Item EXT21: `Session::query_health` — ask the server for an object's health (the answer
     /// arrives as `UpdateHealth`, as for the selection's own query).
     QueryHealth(u32),
+    /// Item EXT33: `CM_Combat::Event_CancelAttack` — `0x01B7` sent as it is (`messages-outbound.md`
+    /// §3.9.5: no payload, cancels the client's attack intent, whatever it was). The client's own
+    /// four sites send it when something is outstanding; a host's cancel sends it whenever asked,
+    /// as RynthCore's does, and leaves the client's combat state to the server's answer.
+    CancelAttack,
+    /// Item EXT33: `gmSalvageUI::OpenSalvagePanel(tool)` (`ui/panels.md` §6.34.1) — the panel shown
+    /// on the ust, nothing sent.
+    SalvageOpen(u32),
+    /// Item EXT33: a keymap action delivered as a bound key delivers it (`ui/panels.md` §3.11.2b,
+    /// `App::deliver_action`): `map` the action map (`input_map`), `action` its id, `start` the
+    /// press (true) or release. The camera's verbs and the quickslot uses go this way.
+    KeyAction { map: u32, action: u32, start: bool },
+    /// Item EXT33: `gmPanelUI::RecvNotice_SetPanelVisibility(panel, shown)` (§5.4.3) — a panel
+    /// opened or closed as the toolbar's own buttons do.
+    SetPanelVisible { panel: u32, shown: bool },
+    /// Item EXT33: end an item drag with no placement (nothing sent, the item stays).
+    AbandonDrag,
+    /// Item EXT33: `CreateShortcutToItem(object, slot)` without pickup (§6.22.4's law and lines).
+    SetShortcut { slot: i32, object: u32 },
+    /// Item EXT33: `RemoveShortcut(slot)` (`0x019D`, §6.22).
+    ClearShortcut { slot: i32 },
+    /// Item EXT33: `gmSalvageUI::AddNewItem(item)` (§6.34.3 items 5–7: a container adds its
+    /// contents, each row by `_AddItem`'s suitability law). Refused when the panel is not shown.
+    SalvageAdd(u32),
+    /// Item EXT33: the panel's Salvage button's send (§6.34.5): `0x027D` for the rows, in
+    /// reverse panel order. Refused when the panel is not shown.
+    SalvageExecute,
+    /// Item EXT33: a trade verb as RynthCore sends it (`messages-outbound.md` §3.16).
+    Trade(HostTradeOp),
+    /// Item EXT33: a raise or a skill training (`TrainAction`, §3.11) sent as it is — the
+    /// `CM_Train` event, below the stat panel: the panel's awaiting-raise latch (§3.11.7) is
+    /// neither consulted nor armed. The host checks cost, experience and rank first.
+    Train(ac_proto::train::TrainAction),
+    /// Item EXT33: `0x00CD GiveObjectRequest` through the session's item sender (the §3.8.10
+    /// request gate, `IR_GIVE`): `amount` of `item` to `target` (`messages-outbound.md` §3.8.7).
+    /// The player's own give is a drop on the target (`GiveSelected`); this is the same request
+    /// by id, without the drop resolver (which on a player opens a trade instead).
+    Give { item: u32, target: u32, amount: i32 },
+    /// Item EXT33: `0x0055 StackableSplitToContainer` through the item sender (§3.8.10's gate,
+    /// `IR_SPLIT`): `amount` off `stack` into `container` at `placement` (§3.8.6) — the split
+    /// panel's own send, by id.
+    SplitStack {
+        stack: u32,
+        container: u32,
+        placement: i32,
+        amount: i32,
+    },
     /// `App::set_window_visible` by element index.
     WindowVisible { window: usize, visible: bool },
     /// Item EXT22: `UIElement_Text::SetText` on an element a host built under the gameplay root
@@ -322,6 +369,16 @@ pub trait Extensions {
     /// keep its connection to a launcher alive before the world, so a launcher's Quit reaches
     /// a client sitting on the character list (the owner, 2026-12-03).
     fn front_tick(&mut self, _actions: &mut Vec<FrontAction>) {}
+    /// Item EXT33: the server asked a yes/no question (`0x0274`, `messages-inbound.md` §3.18.9),
+    /// BEFORE the client opens its dialog (`ui/panels.md` §6.19.1). `Some(answer)` = the host
+    /// answers it now (`0x0275`) and no dialog opens; `None` = the client's own dialog, as
+    /// without a host. `kind` is the confirmation type (`types/enums.md` §10.5).
+    fn confirmation_request(&mut self, _kind: i32, _context: u32, _text: &str) -> Option<bool> {
+        None
+    }
+    /// Item EXT33: the host's answer to [`Extensions::confirmation_request`] — `sent` false when
+    /// the session held no such question (nothing went out).
+    fn confirmation_answered(&mut self, _kind: i32, _context: u32, _accepted: bool, _sent: bool) {}
     /// Seam 3: a path refused an action (its own line already printed where it does).
     fn refused(&mut self, _action: &Action, _why: &str) {}
     /// Item EXT29: the player is about to leave the world — the log-off (`LogOffCharacter`, the
@@ -374,6 +431,20 @@ pub fn no_extensions() -> Box<dyn Extensions> {
     Box::new(NoExtensions)
 }
 
+/// Item EXT33: the trade verbs a host sends (`Action::Trade`). Open, Add, Reset and Close are the
+/// `CM_Trade` events themselves (no peace-mode or ownership check: RynthCore's raw sends); Accept
+/// is `ClientTradeSystem::AcceptTrade` (§3.16.6 rule 1: the flag, then the whole window, no
+/// length check) and Decline `ClientTradeSystem::DeclineTrade` — both need an open trade.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostTradeOp {
+    Open { partner: u32 },
+    Add { item: u32, slot: u32 },
+    Accept,
+    Decline,
+    Reset,
+    Close,
+}
+
 /// Item EXT9: the movement keys a host may hold, by their keymap action names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MoveKey {
@@ -384,6 +455,9 @@ pub enum MoveKey {
     StrafeLeft,
     StrafeRight,
     WalkMode,
+    /// Item EXT33: the jump key — down charges (`CommenceJump`), up jumps (`DoJump`), the
+    /// player's own `MovementJump` path (`physics/movement.md` §3.7.3).
+    Jump,
 }
 
 impl MoveKey {
@@ -397,6 +471,7 @@ impl MoveKey {
             MoveKey::StrafeLeft => "MovementStrafeLeft",
             MoveKey::StrafeRight => "MovementStrafeRight",
             MoveKey::WalkMode => "MovementWalkMode",
+            MoveKey::Jump => "MovementJump",
         }
     }
 }

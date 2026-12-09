@@ -302,7 +302,7 @@ impl App {
 
     /// `AddNewItem(id)` (§6.34.3 item 5): with contents → `_AddContainedItems`, else
     /// `_AddItem`.
-    fn salvage_add_new_item(&mut self, id: u32) {
+    pub(crate) fn salvage_add_new_item(&mut self, id: u32) {
         if self.salvage_has_contents(id) {
             self.salvage_add_contained_items(id);
         } else {
@@ -390,7 +390,7 @@ impl App {
     /// list is non-empty and `m_toolID ≠ 0`; then the marks cleared, `0x027D {tool, list}`,
     /// the list flushed, `m_material` ← 0, the button ghosted. The panel stays open and
     /// keeps its tool. Ungated (`messages-outbound.md` §3.8.10).
-    fn salvage_send(&mut self) {
+    pub(crate) fn salvage_send(&mut self) {
         let items: Vec<u32> = self
             .salvage
             .rows

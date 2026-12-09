@@ -404,6 +404,14 @@ impl TradeWindow {
         TradeAction::Add { item, slot: 0 }
     }
 
+    /// `ClientTradeSystem::AcceptTrade` (`messages-outbound.md` §3.16.6 rule 1): `_accepted = 1`,
+    /// then the whole `Trade` — no length check; that check is the panel's `AcceptTheTrade`
+    /// ([`TradeWindow::accept_gesture`]). Item EXT33: a host's accept is this call.
+    pub fn accept_trade(&mut self) -> TradeAction {
+        self.trade.accepted = true;
+        TradeAction::Accept(self.snapshot())
+    }
+
     /// The accept button (§3.16.7): compare the `Trade`'s two list lengths against
     /// the panel's two and either arm-and-send the whole window or send the empty
     /// out-of-sync report. The arming happens HERE, before the send (§3.16.6 rule

@@ -42,6 +42,165 @@ impl App {
         self.ext = ext;
     }
 
+    /// Item EXT33: a world point (`objcell`, cell-local `origin`) on the screen, in window pixels,
+    /// projected as the markers project (`markers::MarkerView::project`, the last drawn frame's
+    /// viewer, matrix and 3-D viewport); `None` before a world frame or behind the eye.
+    pub fn project_world(&self, objcell: u32, origin: [f32; 3]) -> Option<[f32; 2]> {
+        let (viewer, base) = self.view_snapshot.as_ref()?;
+        let (x, y, w, h) = *base;
+        crate::markers::MarkerView {
+            viewer,
+            view_proj: self.view_proj,
+            viewport: (x as f32, y as f32, w as f32, h as f32),
+        }
+        .project(crate::ext::MarkerPos { objcell, origin })
+    }
+
+    /// Item EXT33: end an item drag with no placement — the gesture's own release with nothing
+    /// under it: the hover and the ghost cleared, the item no longer waiting. Nothing is sent and
+    /// no shortcut is removed.
+    pub(crate) fn abandon_item_drag(&mut self) -> bool {
+        // [DERIVED — host seam: EXT33, RynthCore's DropTarget lets go of a drag over its own window;
+        // the player's release always lands somewhere (a cell, a panel, the 3-D view).]
+        self.drag_hover = None;
+        self.item_notice();
+        let Some(drag) = self.drag.take() else {
+            return false;
+        };
+        self.doll_drag_over = false;
+        self.item_ghost_hold();
+        if drag.active && !drag.icon.is_alias() {
+            self.set_waiting(drag.object, false);
+        }
+        true
+    }
+
+    /// Item EXT33: `CreateShortcutToItem(object, slot, allowPickup = 0, quiet = 0)` by id — the
+    /// shortcut key's own eligibility law and refusal lines (`ui/panels.md` §6.22.4), no pickup
+    /// of an item the player does not own.
+    fn host_set_shortcut(&mut self, slot: i32, object: u32) -> Result<(), &'static str> {
+        // [DERIVED — host seam: EXT33, a shortcut by id into a named slot (RynthCore's ShortcutAction
+        // Set); the player's are the shortcut key on the selection and the drop on a well.]
+        if !(0..crate::panels::shortcuts::SLOTS as i32).contains(&slot) {
+            return Err("no such shortcut slot");
+        }
+        if self.session.inventory().get(object).is_none() {
+            return Err("no such item");
+        }
+        let player = self.session.player_id().map(|i| i.0).unwrap_or(0);
+        let item_type = self
+            .session
+            .objects()
+            .find(|o| o.gid.0 == object)
+            .map(|o| o.object_type)
+            .unwrap_or(0);
+        let vendor = self.session.vendor_model().vendor();
+        let (bitfield, container) = self
+            .session
+            .inventory()
+            .get(object)
+            .map(|n| (self.session.object_bitfield(object), n.weenie.container_id))
+            .unwrap_or((0, 0));
+        if !crate::panels::shortcuts::is_shortcut_eligible(
+            object, player, item_type, bitfield, container, vendor,
+        ) {
+            let line = self.fill_refusal(crate::panels::shortcuts::CANNOT_SHORTCUT, object);
+            self.add_text_to_scroll(&line, 0x1A, 0);
+            return Err("the item cannot be a shortcut");
+        }
+        if !self.owned_by_player(object) {
+            return Err("the player does not own the item (no pickup)");
+        }
+        let Some(desc) = self.session.player_description() else {
+            return Err("no player description yet");
+        };
+        match crate::panels::shortcuts::create_shortcut_to_item(&desc.module, object, Some(slot)) {
+            Ok(changes) => {
+                self.apply_shortcut_changes(&changes);
+                Ok(())
+            }
+            Err(m) => {
+                let line = self.fill_refusal(m, object);
+                self.add_text_to_scroll(&line, 0x1A, 0);
+                Err("the toolbar refused the shortcut")
+            }
+        }
+    }
+
+    /// Item EXT33: `RemoveShortcut(slot)` — `0x019D` and the local removal; nothing when the slot
+    /// is empty.
+    fn host_clear_shortcut(&mut self, slot: i32) -> Result<(), &'static str> {
+        let held = self
+            .session
+            .player_description()
+            .and_then(|d| crate::panels::shortcuts::object_in(&d.module, slot))
+            .is_some();
+        if !held {
+            return Err("the shortcut slot is empty");
+        }
+        self.apply_shortcut_changes(&[crate::panels::shortcuts::Change::Remove { index: slot }]);
+        Ok(())
+    }
+
+    /// Item EXT33: one trade verb ([`crate::ext::HostTradeOp`]).
+    fn host_trade(&mut self, op: crate::ext::HostTradeOp) -> Result<(), &'static str> {
+        use crate::ext::HostTradeOp as O;
+        use ac_proto::trade::TradeAction as T;
+        // [DERIVED — host seam: EXT33, RynthCore's CM_Trade events sent as they are — no peace-mode
+        // check on open (§3.16.2's AttemptToOpenTradeNegotiations) and no container expansion on add.]
+        let action = match op {
+            O::Open { partner } => T::Open {
+                partner: ac_types::ObjectId(partner),
+            },
+            O::Add { item, slot } => T::Add {
+                item: ac_types::ObjectId(item),
+                slot,
+            },
+            O::Reset => T::Reset,
+            O::Close => T::Close,
+            O::Accept => match self.session.trade_window_mut() {
+                Some(w) => w.accept_trade(),
+                None => return Err("no trade is open"),
+            },
+            O::Decline => match self.session.trade_window_mut() {
+                Some(w) => w.decline(),
+                None => return Err("no trade is open"),
+            },
+        };
+        let step = self.session.send_trade_action(&action);
+        let _ = self.emit(&step);
+        self.log(&format!("-> {op:?} (host, EXT33)"));
+        Ok(())
+    }
+
+    /// Item EXT33: a server yes/no question offered to the host before the client's dialog.
+    /// `true` = the host answered it (no dialog).
+    pub(crate) fn host_answers_confirmation(
+        &mut self,
+        kind: i32,
+        context: u32,
+        text: &str,
+    ) -> bool {
+        let Some(yes) = self.ext.confirmation_request(kind, context, text) else {
+            return false;
+        };
+        // [DERIVED — host seam: EXT33, a host's answer in place of the dialog (RynthCore's
+        // ArmConfirmation); the player's own answer is the dialog's Yes / No.]
+        let sent = match self.session.answer_confirmation(kind, context, yes) {
+            Some(step) => {
+                let _ = self.emit(&step);
+                self.log(&format!(
+                    "-> ConfirmationResponse type {kind} context {context}: {} (host, EXT33)",
+                    if yes { "yes" } else { "no" }
+                ));
+                true
+            }
+            None => false,
+        };
+        self.ext.confirmation_answered(kind, context, yes, sent);
+        true
+    }
+
     /// Seam 3: one action onto the player's own path. `Err` only where the path reports a
     /// refusal by its return value; a path that prints its own refusal line returns `Ok`.
     fn perform(&mut self, action: &Action) -> Result<(), &'static str> {
@@ -182,7 +341,95 @@ impl App {
                     .session
                     .combat_mut()
                     .query_health((*object != 0).then_some(ac_types::ObjectId(*object)));
-                let _ = self.session.send_combat_action(&a);
+                // Item EXT33: the step is emitted (EXT21 built it and dropped it: nothing was sent).
+                let step = self.session.send_combat_action(&a);
+                let _ = self.emit(&step);
+            }
+            Action::SalvageOpen(tool) => self.salvage_open(*tool),
+            Action::KeyAction { map, action, start } => self.deliver_action(*map, *action, *start),
+            Action::SetPanelVisible { panel, shown } => self.ui.set_panel_visible(*panel, *shown),
+            Action::AbandonDrag => {
+                if !self.abandon_item_drag() {
+                    return Err("no item drag in progress");
+                }
+            }
+            Action::SetShortcut { slot, object } => self.host_set_shortcut(*slot, *object)?,
+            Action::ClearShortcut { slot } => self.host_clear_shortcut(*slot)?,
+            Action::SalvageAdd(item) => {
+                if !self.salvage_shown() {
+                    return Err("the salvage panel is not open");
+                }
+                self.salvage_add_new_item(*item);
+            }
+            Action::SalvageExecute => {
+                if !self.salvage_shown() {
+                    return Err("the salvage panel is not open");
+                }
+                self.salvage_send();
+            }
+            Action::Trade(op) => self.host_trade(*op)?,
+            Action::Train(t) => {
+                // [DERIVED — host seam: EXT33, the CM_Train event below the stat panel (RynthCore's
+                // Raise / TrainSkill); the panel's awaiting-raise latch (§3.11.7) is not armed.]
+                let step = self
+                    .session
+                    .send_action(&ac_proto::outbound::ActionPayload::Train(*t));
+                let _ = self.emit(&step);
+                self.log(&format!(
+                    "-> {} {:#06X} {{ id {}, amount {} }} (host, EXT33)",
+                    t.name(),
+                    t.opcode(),
+                    t.id(),
+                    t.amount()
+                ));
+            }
+            Action::CancelAttack => {
+                // [DERIVED — host seam: EXT33, RynthCore's cancel sends 0x01B7 whenever asked; the
+                // client's own four sites send it only with something outstanding (§3.9.5).]
+                let step = self
+                    .session
+                    .send_combat_action(&ac_proto::combat::CombatAction::CancelAttack);
+                let _ = self.emit(&step);
+                self.log("-> CancelAttack (host, EXT33)");
+            }
+            Action::Give {
+                item,
+                target,
+                amount,
+            } => {
+                // [DERIVED — host seam: EXT33, the give and the split by id (RynthCore's GiveObjectTo
+                // / SplitStackInternal); the player's own paths are the drop on a target and the
+                // split panel, which resolve the same requests through the drop resolver.]
+                let a = ac_proto::items::ItemAction::GiveObjectRequest {
+                    target: ac_types::ObjectId(*target),
+                    object: ac_types::ObjectId(*item),
+                    amount: *amount,
+                };
+                match self.session.send_item_action(&a) {
+                    Ok(step) => {
+                        let _ = self.emit(&step);
+                    }
+                    Err(_) => return Err("the inventory request gate refused the give"),
+                }
+            }
+            Action::SplitStack {
+                stack,
+                container,
+                placement,
+                amount,
+            } => {
+                let a = ac_proto::items::ItemAction::StackableSplitToContainer {
+                    stack: ac_types::ObjectId(*stack),
+                    container: ac_types::ObjectId(*container),
+                    placement: *placement,
+                    amount: *amount,
+                };
+                match self.session.send_item_action(&a) {
+                    Ok(step) => {
+                        let _ = self.emit(&step);
+                    }
+                    Err(_) => return Err("the inventory request gate refused the split"),
+                }
             }
             Action::ChatPrint {
                 text,

@@ -1895,6 +1895,10 @@ pub struct App {
     /// `CPhysicsObj::ShouldDrawParticles` reads it ([`App::land_cell_in_view`]).
     pub land_view: Option<ac_world::inview::LandView>,
     pub view_proj: Mat4,
+    /// Item EXT33: the last drawn frame's viewer and 3-D viewport (`FramePlan::viewer` / `base`),
+    /// set with [`App::view_proj`]: a host projects a world point the way the markers do
+    /// ([`App::project_world`]). `None` before the first drawn world frame.
+    pub view_snapshot: Option<(ac_types::position::Position, (u32, u32, u32, u32))>,
     /// The Frame-cadence row's stage clock. Off unless `--frame-timing` armed
     /// it; every `mark` returns at once while it is off.
     pub stages: crate::frametime::StageClock,
@@ -3813,6 +3817,7 @@ impl App {
         self.stages.mark("visibility");
         if let Some(p) = &plan {
             self.view_proj = p.view_proj;
+            self.view_snapshot = Some((p.viewer, p.base));
         }
         // §6.9.6: the selection indicator's rectangle is a product of THIS
         // frame's world pass, from the viewer it drew with — handed to
@@ -4989,6 +4994,7 @@ pub fn build_app(
         land_view: None,
         cam,
         view_proj: Mat4::IDENTITY,
+        view_snapshot: None,
         link: bind::indicator::LinkClock::new(0.0),
         link_check_next: 0.0,
         last_sent_at: 0.0,
