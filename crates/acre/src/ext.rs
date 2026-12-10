@@ -262,6 +262,16 @@ pub enum Action {
     /// Item EXT33: the busy count to 0 (RynthCore's ForceResetBusyCount and its stuck-count
     /// watchdog).
     ResetBusyCount,
+    /// Item EXT33: a raw movement command — `0xF61E DoMovementCommand {motion, speed, holdkey}` when
+    /// `start`, else `0xF661 StopMovementCommand {motion, holdkey}` — as RynthCore's DoMovement /
+    /// StopMovement send it. Nothing local moves (measured in acclient + RynthCore, 2026-12-09:
+    /// no motion on screen, no MoveToState, the position unchanged).
+    MovementCommand {
+        motion: u32,
+        speed: f32,
+        holdkey: u32,
+        start: bool,
+    },
     /// Item EXT33: one shop event through the client's own sender (`gmVendorUI::SendShopEvent`,
     /// `messages-outbound.md` §3.15: `0x005F` Buy / `0x0060` Sell, `RecordRequest(vendor,
     /// IR_SHOP_EVENT)` and the busy count), with the host's own list — RynthCore's VendorBuy /

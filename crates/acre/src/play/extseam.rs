@@ -481,6 +481,29 @@ impl App {
                     return Err("the shop event was not sent");
                 }
             }
+            Action::MovementCommand {
+                motion,
+                speed,
+                holdkey,
+                start,
+            } => {
+                // [DERIVED — host seam: EXT33, RynthCore's raw DoMovement / StopMovement (measured:
+                // acclient moves nothing locally for them); the player's movement is the keys.]
+                let payload = if *start {
+                    ac_proto::outbound::ActionPayload::DoMovementCommand {
+                        motion: *motion,
+                        speed: *speed,
+                        holdkey: *holdkey,
+                    }
+                } else {
+                    ac_proto::outbound::ActionPayload::StopMovementCommand {
+                        motion: *motion,
+                        holdkey: *holdkey,
+                    }
+                };
+                let step = self.session.send_action(&payload);
+                let _ = self.emit(&step);
+            }
             Action::ResetBusyCount => {
                 let n = self.session.reset_busy_count();
                 self.log(&format!(
