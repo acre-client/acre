@@ -719,9 +719,13 @@ impl CombatModel {
     /// max(L, U); advanced: L. A pending response defers it. Otherwise it sends only if
     /// advanced, or L ≥ U, or auto-repeat is running — and, classic, a power above U
     /// sends AGAIN at U. Released early: nothing now, `use_time_combat` fires at U.
+    ///
+    /// `power` is `EndAttackRequest`'s: [`USE_POWER_BAR_LEVEL`] reads the bar as above (what the
+    /// input handler always passes); any other value is used as given (§3.9.3.1 item 5).
     pub fn release_attack_request(
         &mut self,
         target: Option<ObjectId>,
+        power: f32,
         ready: bool,
         now: f64,
     ) -> (Vec<AttackRequest>, Vec<PowerBarNotice>) {
@@ -730,7 +734,13 @@ impl CombatModel {
         }
         self.request_in_progress = false;
         let (l, u) = (self.power_bar_level(now), self.ui_power);
-        self.requested_attack_power = if self.advanced_ui { l } else { l.max(u) };
+        self.requested_attack_power = if power.to_bits() != USE_POWER_BAR_LEVEL.to_bits() {
+            power
+        } else if self.advanced_ui {
+            l
+        } else {
+            l.max(u)
+        };
         if self.attack_server_response_pending {
             if let Some(t) = target.filter(|t| t.raw() != 0) {
                 self.deferred =

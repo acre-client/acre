@@ -520,7 +520,7 @@ impl App {
             self.combat_height_press(height);
             self.combat_attack_height_changed(height);
         } else {
-            self.combat_release();
+            self.combat_release(ac_proto::combat::USE_POWER_BAR_LEVEL);
         }
         true
     }
@@ -576,7 +576,14 @@ impl App {
 
     /// Item EXT5: a host's height key RELEASE.
     pub fn attack_release(&mut self) {
-        self.combat_release();
+        self.combat_release(ac_proto::combat::USE_POWER_BAR_LEVEL);
+    }
+
+    /// Item EXT33: a host's attack as the client makes one — `StartAttackRequest` at `h`, then
+    /// `EndAttackRequest(h, power)` with the power as given (§3.9.3.1 items 4–5).
+    pub fn attack_with_power(&mut self, h: ac_combat::AttackHeight, power: f32) {
+        self.attack_height_press(h);
+        self.combat_release(power);
     }
 
     /// `SetRequestedAttackHeight(h)` (§3.9.3.1 item 4) — a key press or a member's 0x1C.
@@ -618,7 +625,7 @@ impl App {
     }
 
     /// `EndAttackRequest(h, USE_POWER_BAR_LEVEL)` — a key release or a member's click.
-    fn combat_release(&mut self) {
+    fn combat_release(&mut self, power: f32) {
         // Item LF5 — `ui/frontend.md` §3.6.5.3 item 6: before the player's create the readiness
         // is false (`net::ready`'s `None`) and this body runs its not-ready branch.
         let motions_pending = self.driver.as_ref().map(|d| d.sim.obj.motions_pending());
@@ -630,7 +637,7 @@ impl App {
         let (reqs, notices) = self
             .session
             .combat_mut()
-            .release_attack_request(target, rdy, now);
+            .release_attack_request(target, power, rdy, now);
         self.combat_power_notices(&notices);
         if reqs.is_empty() && self.session.combat().build_in_progress() {
             self.log(
@@ -777,7 +784,7 @@ impl App {
             return false;
         };
         if self.ui.gameplay.group_box_click(g, member) {
-            self.combat_release();
+            self.combat_release(ac_proto::combat::USE_POWER_BAR_LEVEL);
         }
         true
     }

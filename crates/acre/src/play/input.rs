@@ -1511,6 +1511,19 @@ impl App {
             return;
         }
         let on = !self.keys.auto_run;
+        self.auto_run_and_send(on);
+    }
+
+    /// Item EXT33: a host's `SetAutoRun(on)` — the key arm's body for that value: `SetAutoRun`,
+    /// then one `MoveToState` (§3.9.1 (b)/(c)). Nothing when there is no player or no change.
+    pub(crate) fn host_set_auto_run(&mut self, on: bool) {
+        if self.driver.is_none() || self.keys.auto_run == on {
+            return;
+        }
+        self.auto_run_and_send(on);
+    }
+
+    fn auto_run_and_send(&mut self, on: bool) {
         self.set_auto_run(on, true);
         let raw = self.driver.as_mut().expect(BODY).raw_state();
         let o = self

@@ -314,6 +314,19 @@ pub enum Action {
     AbandonDrag,
     /// Item EXT33: `CreateShortcutToItem(object, slot)` without pickup (§6.22.4's law and lines).
     SetShortcut { slot: i32, object: u32 },
+    /// Item EXT33: `SetAutoRun(on)` as the autorun key does it (`physics/movement.md` §3.9.1
+    /// (b)/(c)): the command interpreter's own flag and one `MoveToState`; nothing on no change.
+    SetAutoRun(bool),
+    /// Item EXT33: a host's cap on the frame rate while the window is active (`None` removes it;
+    /// retail has none: `Sleep(0)`, `render/pipeline.md` §3.10.1.1).
+    ForegroundPace { fps: Option<u32> },
+    /// Item EXT33: an attack as the client makes one: `StartAttackRequest` at `height`, then
+    /// `EndAttackRequest(height, power)` with the power as given (`net/messages-outbound.md`
+    /// §3.9.3.1 items 4–5), through the combat state, the power bar and its notices.
+    NativeAttack {
+        height: ac_combat::AttackHeight,
+        power: f32,
+    },
     /// Item EXT33: `RemoveShortcut(slot)` (`0x019D`, §6.22).
     ClearShortcut { slot: i32 },
     /// Item EXT33: the keyboard panel's `SetBinding` (`bind`) or `EraseBinding` for one key on one

@@ -420,6 +420,18 @@ impl App {
             }
             Action::SetShortcut { slot, object } => self.host_set_shortcut(*slot, *object)?,
             Action::ClearShortcut { slot } => self.host_clear_shortcut(*slot)?,
+            Action::SetAutoRun(on) => {
+                // [DERIVED — host seam: EXT33, RynthCore's SetAutoRun: the autorun key's body for
+                // a given value (§3.9.1 (b)/(c)); the player toggles it with the key.]
+                self.host_set_auto_run(*on);
+            }
+            Action::ForegroundPace { fps } => self.device.set_foreground_pace(*fps),
+            Action::NativeAttack { height, power } => {
+                // [DERIVED — host seam: EXT33, RynthCore's NativeAttack: StartAttackRequest +
+                // EndAttackRequest(h, power) as given (§3.9.3.1 items 4–5); the player's own
+                // release reads the power bar.]
+                self.attack_with_power(*height, *power);
+            }
             Action::BindKey {
                 map,
                 action,

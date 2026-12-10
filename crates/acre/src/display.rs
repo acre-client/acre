@@ -249,12 +249,22 @@ pub struct Device {
     /// default) is retail's pad. A bot steering or fighting in a background window needs
     /// more than nine frames a second; the player's own active window is never affected.
     background_pace: Option<std::time::Duration>,
+    /// **Item EXT33** — a host's frame cap for the ACTIVE window (`None` = retail's `Sleep(0)`).
+    foreground_pace: Option<std::time::Duration>,
 }
 
 impl Device {
     /// **Item EXT18** — a host asks for a background frame rate (`None` = retail's pad).
     pub fn set_background_pace(&mut self, fps: Option<u32>) {
         self.background_pace = fps
+            .filter(|f| *f > 0)
+            .map(|f| std::time::Duration::from_micros(1_000_000 / u64::from(f.min(240))));
+    }
+
+    /// **Item EXT33** — a host asks for a frame cap while the window is active (`None` = none, as
+    /// retail: `Sleep(0)`, render/pipeline.md §3.10.1.1).
+    pub fn set_foreground_pace(&mut self, fps: Option<u32>) {
+        self.foreground_pace = fps
             .filter(|f| *f > 0)
             .map(|f| std::time::Duration::from_micros(1_000_000 / u64::from(f.min(240))));
     }
@@ -426,6 +436,13 @@ impl Device {
             if let Some(last) = self.frame_sleep_last {
                 if let Some(end) = inactive_pad_end(last.elapsed()) {
                     wait_until(last + end);
+                }
+            }
+        } else if let Some(pace) = self.foreground_pace {
+            // Item EXT33: a host's cap for the active window.
+            if let Some(last) = self.frame_sleep_last {
+                if last.elapsed() < pace {
+                    wait_until(last + pace);
                 }
             }
         } else {
