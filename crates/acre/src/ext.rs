@@ -316,6 +316,16 @@ pub enum Action {
     SetShortcut { slot: i32, object: u32 },
     /// Item EXT33: `RemoveShortcut(slot)` (`0x019D`, §6.22).
     ClearShortcut { slot: i32 },
+    /// Item EXT33: the keyboard panel's `SetBinding` (`bind`) or `EraseBinding` for one key on one
+    /// action of one input map (`ui/panels.md` §6.33.7–6.33.8): bound, the key leaves every
+    /// conflicting map; refused when a conflict is not user-bindable (the panel's OK-only refusal).
+    /// The live map changes at once; the file is written as the panel's are (§6.33.10).
+    BindKey {
+        map: u32,
+        action: u32,
+        key: ac_ui::keymap::QualifiedControl,
+        bind: bool,
+    },
     /// Item EXT33: `gmSalvageUI::AddNewItem(item)` (§6.34.3 items 5–7: a container adds its
     /// contents, each row by `_AddItem`'s suitability law). Refused when the panel is not shown.
     SalvageAdd(u32),

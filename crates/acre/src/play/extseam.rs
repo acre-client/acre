@@ -150,6 +150,49 @@ impl App {
 
     /// Item EXT33: `RemoveShortcut(slot)` — `0x019D` and the local removal; nothing when the slot
     /// is empty.
+    /// [DERIVED — host seam: EXT33, a host's key binding through the keyboard panel's own
+    /// SetBinding / EraseBinding (§6.33.7–6.33.8); the player binds keys in the panel.]
+    fn host_bind_key(
+        &mut self,
+        map: u32,
+        action: u32,
+        qc: ac_ui::keymap::QualifiedControl,
+        bind: bool,
+    ) -> Result<(), &'static str> {
+        use ac_ui::keymap::panel;
+        let ui = &mut self.ui;
+        let am = ui.action_map.as_ref().ok_or("no action map loaded")?;
+        if am.row(map, action).is_none() {
+            return Err("the action is not in that input map");
+        }
+        let current = ui.keymap.find_keys_for_action(action, map);
+        let mut row = panel::Row {
+            map,
+            action,
+            class: 0,
+            name: 0,
+            description: 0,
+            current: current.clone(),
+            saved: current,
+            defaults: Vec::new(),
+        };
+        if bind {
+            let set = panel::conflict_set(&ui.keymap, am, map, qc);
+            if matches!(panel::verdict(am, set), panel::Verdict::Refuse) {
+                return Err("the key is held by an action that cannot be rebound");
+            }
+            let at = row.current.len() as i32;
+            panel::set_binding(&mut ui.keymap, am, &mut row, qc, at);
+        } else {
+            let Some(i) = row.current.iter().position(|c| *c == qc) else {
+                return Err("the key is not bound to that action");
+            };
+            panel::erase_binding(&mut ui.keymap, am, &mut row, i);
+        }
+        self.kb_refresh_holding(qc);
+        Ok(())
+    }
+
     fn host_clear_shortcut(&mut self, slot: i32) -> Result<(), &'static str> {
         let held = self
             .session
@@ -377,6 +420,12 @@ impl App {
             }
             Action::SetShortcut { slot, object } => self.host_set_shortcut(*slot, *object)?,
             Action::ClearShortcut { slot } => self.host_clear_shortcut(*slot)?,
+            Action::BindKey {
+                map,
+                action,
+                key,
+                bind,
+            } => self.host_bind_key(*map, *action, *key, *bind)?,
             Action::SalvageAdd(item) => {
                 if !self.salvage_shown() {
                     return Err("the salvage panel is not open");

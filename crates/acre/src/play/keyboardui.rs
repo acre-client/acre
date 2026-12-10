@@ -615,6 +615,19 @@ impl App {
         self.log(&format!("keyboard panel: '{name}' ← {key}"));
     }
 
+    /// After a host's binding change (EXT33 BindKey): the open panel's rows that hold `qc` or
+    /// belong to a changed action re-read from the live map (§6.33.7 step 4's refresh).
+    pub(crate) fn kb_refresh_holding(&mut self, qc: QualifiedControl) {
+        for i in 0..self.kb.rows.len() {
+            let (a, m) = (self.kb.rows[i].action, self.kb.rows[i].map);
+            let now = self.ui.keymap.find_keys_for_action(a, m);
+            if now != self.kb.rows[i].current || panel::holds(&self.kb.rows[i], qc) {
+                self.kb.rows[i].current = now;
+                self.kb_refresh_row(i);
+            }
+        }
+    }
+
     /// `SendNotice_RefreshActionKeyMapping(control)` (§6.33.7 step 4): each row holding the
     /// control re-reads from the live map and repaints; `edited` repaints too.
     fn kb_refresh_notice(&mut self, qc: QualifiedControl, edited: usize) {
